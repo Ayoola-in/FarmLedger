@@ -28,7 +28,7 @@ export default function Health() {
         <button type="button" className="btn btn-primary" onClick={() => forms.open({ type: 'health' })}><Plus size={18} weight="bold" />Record treatment</button>
       </PageHead>
 
-      <section className="card">
+      <section className="card" data-tour="health-due">
         <div className="card-head"><h2>Coming up in the next 30 days</h2></div>
         {due.length === 0 ? (
           <Empty icon={<CheckCircle size={26} weight="fill" />} title="Nothing due" body="No scheduled vaccinations in the next 30 days." />

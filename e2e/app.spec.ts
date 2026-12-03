@@ -13,6 +13,44 @@ function watchErrors(page: Page): string[] {
   return errors;
 }
 
+// The first-visit tour would cover the screens these tests drive, so it is
+// marked as seen up front; the tour has its own test below.
+test.beforeEach(async ({ page }, info) => {
+  if (!info.title.startsWith('first visit')) {
+    await page.addInitScript(() => localStorage.setItem('farmledger-tour-done', '1'));
+  }
+});
+
+test('first visit: the tour walks through every screen and can be replayed from Settings', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Try the demo farm' }).click();
+  const tour = page.getByRole('dialog', { name: 'Welcome to FarmLedger' });
+  await expect(tour).toBeVisible();
+  await tour.getByRole('button', { name: 'Show me around' }).click();
+  const titles: string[] = [];
+  for (let i = 0; i < 20; i++) {
+    const card = page.locator('.tour-card.in');
+    await expect(card).toBeVisible();
+    titles.push((await card.locator('h2').textContent()) ?? '');
+    const next = card.getByRole('button', { name: /^(Next|Finish)$/ });
+    const label = await next.textContent();
+    await next.click();
+    if (label === 'Finish') break;
+  }
+  expect(titles).toEqual(expect.arrayContaining(['Flocks', 'Egg records', 'Feed stock', 'Money in and out', 'Reports', 'You’re ready']));
+  await expect(page.locator('.tour')).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(page.locator('.tour')).toHaveCount(0);
+  await page.goto('/app/settings');
+  await page.getByRole('button', { name: 'Take the tour' }).last().click();
+  await expect(page.getByRole('dialog', { name: 'Welcome to FarmLedger' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.tour')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 async function openDemo(page: Page) {
   await page.goto('/');
   await page.getByRole('button', { name: 'Try the demo farm' }).click();
@@ -159,7 +197,7 @@ test('typed text can never run as code', async ({ page }) => {
   await newFarm(page, payload);
   await addFlock(page, payload, '10', '');
   await page.goto('/app/flocks');
-  await expect(page.getByRole('main').getByText(payload).first()).toBeVisible();
+  await expect(page.getByRole('main').getByText(payload).filter({ visible: true }).first()).toBeVisible();
   await page.goto('/app');
   await page.waitForTimeout(300);
   expect(ran).toBe(false);

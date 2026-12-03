@@ -1,16 +1,17 @@
 import {
   ArrowsClockwise, Bird, ChartLineUp, CheckCircle, CloudSlash, CurrencyCircleDollar, Egg, FirstAidKit, Gear, Grains, House,
-  List, Plus, HeartBreak, WarningCircle,
+  List, Plus, HeartBreak, Question, WarningCircle,
 } from '@phosphor-icons/react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useState, useSyncExternalStore, type ReactNode } from 'react';
-import { Link, NavLink } from 'react-router-dom';
+import { Link, NavLink, useLocation } from 'react-router-dom';
 import { db } from '../data/db';
 import { useSession } from '../data/session';
 import { syncStatus } from '../data/syncController';
 import { useFarm } from './farm';
 import { useForms } from './forms';
 import { Sheet } from './kit';
+import { useTour } from './Tour';
 
 const NAV = [
   { to: '/app', label: 'Today', icon: House, end: true },
@@ -49,7 +50,7 @@ export function SyncPill() {
     icon = <ArrowsClockwise size={16} className="spin" />;
     text = 'Syncing';
   }
-  return <Link to="/app/settings#data" className={`sync-pill ${tone}`} aria-live="polite">{icon}{text}</Link>;
+  return <Link to="/app/settings#data" className={`sync-pill ${tone}`} aria-live="polite" data-tour="sync">{icon}<span className="sync-text">{text}</span></Link>;
 }
 
 function QuickLogSheet({ onClose }: { onClose: () => void }) {
@@ -73,17 +74,19 @@ function QuickLogSheet({ onClose }: { onClose: () => void }) {
 }
 
 export function QuickButton({ icon, label, onClick }: { icon: ReactNode; label: string; onClick: () => void }) {
-  return <button type="button" className="quick" onClick={onClick}>{icon}{label}</button>;
+  return <button type="button" className="quick" onClick={onClick}><span className="quick-icon" aria-hidden="true">{icon}</span>{label}</button>;
 }
 
 function MoreSheet({ onClose, items }: { onClose: () => void; items: typeof NAV }) {
   return (
     <Sheet title="More" onClose={onClose}>
       <div className="sheet-body">
-        <ul className="nav-list">
+        <ul className="more-grid">
           {items.map(({ to, label, icon: Icon }) => (
             <li key={to}>
-              <NavLink to={to} className="nav-link" onClick={onClose}><Icon size={22} />{label}</NavLink>
+              <NavLink to={to} className={({ isActive }) => `more-link ${isActive ? 'active' : ''}`} onClick={onClose}>
+                <span className="quick-icon" aria-hidden="true"><Icon size={22} /></span>{label}
+              </NavLink>
             </li>
           ))}
         </ul>
@@ -95,6 +98,8 @@ function MoreSheet({ onClose, items }: { onClose: () => void; items: typeof NAV 
 export function Shell({ children }: { children: ReactNode }) {
   const { workspace, signOut } = useSession();
   const { canManage } = useFarm();
+  const tour = useTour();
+  const { pathname } = useLocation();
   const [quickOpen, setQuickOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const items = NAV.filter((n) => !n.managers || canManage);
@@ -102,12 +107,13 @@ export function Shell({ children }: { children: ReactNode }) {
   const fourth = canManage ? items.find((n) => n.label === 'Finance') : items.find((n) => n.label === 'Eggs');
   const inMore = items.filter((n) => !primary.includes(n) && n !== fourth);
   const farmName = workspace?.farm.name ?? '';
+  const moreActive = inMore.some((n) => pathname === n.to || pathname.startsWith(`${n.to}/`));
 
   return (
     <div className="shell">
       <nav className="sidebar" aria-label="Main">
         <Link to="/app" className="brand"><img src="/logo-mark.webp" alt="" width="36" height="36" />FarmLedger</Link>
-        <ul className="nav-list">
+        <ul className="nav-list" data-tour="nav">
           {items.map(({ to, label, icon: Icon, end }) => (
             <li key={to}>
               <NavLink to={to} end={end} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
@@ -117,8 +123,9 @@ export function Shell({ children }: { children: ReactNode }) {
           ))}
         </ul>
         <div className="sidebar-foot">
-          <button type="button" className="btn btn-primary" onClick={() => setQuickOpen(true)}><Plus size={18} weight="bold" />Quick log</button>
+          <button type="button" className="btn btn-primary" data-tour="quick-log" onClick={() => setQuickOpen(true)}><Plus size={18} weight="bold" />Quick log</button>
           <SyncPill />
+          <button type="button" className="btn btn-ghost btn-sm tour-link" onClick={tour.start}><Question size={17} />Take the tour</button>
           <Link to="/app/settings" className="account-chip">
             <span className="avatar" aria-hidden="true">{(workspace?.member.display_name || farmName || '?').trim().charAt(0).toUpperCase()}</span>
             <span className="grow">
@@ -132,32 +139,37 @@ export function Shell({ children }: { children: ReactNode }) {
 
       {workspace?.demo && (
         <aside className="demo-banner" aria-label="Demo notice">
-          You’re exploring a demo farm with sample data.
-          <button type="button" className="btn btn-sm" onClick={() => void signOut()}>Exit demo</button>
+          <span>You’re exploring a demo farm<span className="hide-sm"> with sample data</span></span>
+          <button type="button" className="demo-exit" onClick={() => void signOut()}>Exit demo</button>
         </aside>
       )}
 
       <main className="main">
         <div className="topbar">
-          <Link to="/app" className="brand"><img src="/logo-mark.webp" alt="" width="30" height="30" />FarmLedger</Link>
-          <SyncPill />
+          <Link to="/app" className="brand"><img src="/logo-mark.webp" alt="" width="30" height="30" /><span className="topbar-name">{farmName || 'FarmLedger'}</span></Link>
+          <div className="topbar-end">
+            <SyncPill />
+            <button type="button" className="btn btn-ghost btn-icon" aria-label="Take the tour" onClick={tour.start}><Question size={22} /></button>
+          </div>
         </div>
         {children}
       </main>
 
-      <nav className="tabbar" aria-label="Main">
+      <nav className="tabbar" aria-label="Main" data-tour="nav">
         {primary.map(({ to, label, icon: Icon, end }) => (
           <NavLink key={to} to={to} end={end} className={({ isActive }) => `tab ${isActive ? 'active' : ''}`}>
-            <Icon size={23} />{label}
+            {({ isActive }) => <><span className="tab-icon"><Icon size={22} weight={isActive ? 'fill' : 'regular'} /></span>{label}</>}
           </NavLink>
         ))}
-        <button type="button" className="tab-add" aria-label="Quick log" onClick={() => setQuickOpen(true)}><Plus size={26} weight="bold" /></button>
+        <button type="button" className="tab-add" aria-label="Quick log" data-tour="quick-log" onClick={() => setQuickOpen(true)}><Plus size={26} weight="bold" /></button>
         {fourth && (
           <NavLink to={fourth.to} className={({ isActive }) => `tab ${isActive ? 'active' : ''}`}>
-            <fourth.icon size={23} />{fourth.label}
+            {({ isActive }) => <><span className="tab-icon"><fourth.icon size={22} weight={isActive ? 'fill' : 'regular'} /></span>{fourth.label}</>}
           </NavLink>
         )}
-        <button type="button" className="tab" onClick={() => setMoreOpen(true)}><List size={23} />More</button>
+        <button type="button" className={`tab ${moreActive ? 'active' : ''}`} aria-current={moreActive ? 'page' : undefined} onClick={() => setMoreOpen(true)}>
+          <span className="tab-icon"><List size={22} weight={moreActive ? 'bold' : 'regular'} /></span>More
+        </button>
       </nav>
 
       {quickOpen && <QuickLogSheet onClose={() => setQuickOpen(false)} />}

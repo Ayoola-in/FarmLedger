@@ -66,9 +66,9 @@ export default function Today() {
 
   return (
     <div className="stack-lg">
-      <PageHead title={greeting()} sub={`${farm.name} · ${formatDay(today)}`} />
+      <PageHead title={greeting()} sub={<><span className="hide-sm">{farm.name} · </span>{formatDay(today)}</>} />
 
-      <section className="quick-grid" aria-label="Log something">
+      <section className="quick-grid" aria-label="Log something" data-tour="quick">
         <QuickButton icon={<Egg size={26} />} label="Log eggs" onClick={() => forms.open({ type: 'eggs' })} />
         <QuickButton icon={<Grains size={26} />} label="Feed used" onClick={() => forms.open({ type: 'feed-usage' })} />
         <QuickButton icon={<HeartBreak size={26} />} label="Deaths" onClick={() => forms.open({ type: 'mortality' })} />

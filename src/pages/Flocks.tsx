@@ -24,7 +24,7 @@ export default function Flocks() {
           <button type="button" className="segment" aria-pressed={show === 'closed'} onClick={() => setShow('closed')}>Closed ({closedCount})</button>
         </div>
       )}
-      <div className="card">
+      <div className="card" data-tour="flocks">
         {flocks.length === 0 ? (
           <Empty
             icon={<Bird size={26} />}

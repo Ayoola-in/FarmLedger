@@ -73,7 +73,7 @@ export default function Eggs() {
           />
         </div>
       </section>
-      <section className="card">
+      <section className="card" data-tour="records">
         <div className="card-head"><h2>Records</h2></div>
         {view.logs.length === 0 ? (
           <Empty icon={<Egg size={26} />} title="No eggs logged yet" body="Log today’s collection and your trends will build from here." />

@@ -1,4 +1,4 @@
-import { ArrowsClockwise, Copy, DownloadSimple, Moon, SignOut, Trash, UploadSimple, UserPlus } from '@phosphor-icons/react';
+import { ArrowsClockwise, Compass, Copy, DownloadSimple, Moon, SignOut, Trash, UploadSimple, UserPlus } from '@phosphor-icons/react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useRef, useState } from 'react';
 import { db, metaGet } from '../data/db';
@@ -13,6 +13,7 @@ import type { Member, Role } from '../domain/types';
 import { useFarm } from '../ui/farm';
 import { ConfirmSheet, CountField, download, Field, PageHead, SelectField, useToast } from '../ui/kit';
 import { setTheme, storedTheme, type ThemeChoice } from '../ui/theme';
+import { useTour } from '../ui/Tour';
 
 export default function Settings() {
   const { isOwner, workspace } = useFarm();
@@ -25,6 +26,7 @@ export default function Settings() {
       <Appearance />
       <DataSection />
       {isCloud && workspace.member.role !== 'worker' && <History />}
+      <Help />
       <Account />
     </div>
   );
@@ -67,6 +69,17 @@ function FarmSettings() {
         {error && <div className="notice bad" role="alert">{error}</div>}
         <div><button type="submit" className="btn btn-primary">Save</button></div>
       </form>
+    </section>
+  );
+}
+
+function Help() {
+  const tour = useTour();
+  return (
+    <section className="card card-pad stack">
+      <h2>Getting started</h2>
+      <p className="small muted">A short walkthrough of each screen and where to log your daily records.</p>
+      <div><button type="button" className="btn" onClick={tour.start}><Compass size={18} />Take the tour</button></div>
     </section>
   );
 }

@@ -6,6 +6,7 @@ import { FarmProvider, useFarm } from './ui/farm';
 import { FormsProvider } from './ui/forms';
 import { ToastProvider, useToast } from './ui/kit';
 import { Shell } from './ui/Shell';
+import { TourProvider } from './ui/Tour';
 
 const Landing = lazy(() => import('./pages/Landing'));
 const Auth = lazy(() => import('./pages/Auth'));
@@ -60,9 +61,11 @@ function RequireWorkspace() {
   return (
     <FarmProvider fallback={<Splash />}>
       <FormsProvider>
-        <Shell>
-          <Suspense fallback={null}><Outlet /></Suspense>
-        </Shell>
+        <TourProvider>
+          <Shell>
+            <Suspense fallback={null}><Outlet /></Suspense>
+          </Shell>
+        </TourProvider>
       </FormsProvider>
     </FarmProvider>
   );
