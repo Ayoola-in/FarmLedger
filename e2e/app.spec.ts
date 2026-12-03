@@ -22,6 +22,7 @@ test.beforeEach(async ({ page }, info) => {
 });
 
 test('first visit: the tour walks through every screen and can be replayed from Settings', async ({ page }) => {
+  test.setTimeout(90_000); // fourteen screens, each scrolled into view
   const errors = watchErrors(page);
   await page.goto('/');
   await page.getByRole('button', { name: 'Try the demo farm' }).click();

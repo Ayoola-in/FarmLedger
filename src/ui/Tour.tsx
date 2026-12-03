@@ -250,11 +250,22 @@ function TourOverlay({ steps, index, onIndex, onFinish, context }: {
   const next = () => (last ? onFinish() : onIndex(index + 1));
   const back = () => { if (index > 0) onIndex(index - 1); };
 
+  // Escape and the arrow keys work wherever focus is, including the moment
+  // between screens before the card has taken focus.
+  const keys = useRef({ next, back, onFinish });
+  keys.current = { next, back, onFinish };
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Escape') { e.preventDefault(); keys.current.onFinish(); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); keys.current.next(); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); keys.current.back(); }
+    };
+    addEventListener('keydown', onKey);
+    return () => removeEventListener('keydown', onKey);
+  }, []);
+
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') { e.preventDefault(); onFinish(); }
-    else if (e.key === 'ArrowRight') { e.preventDefault(); next(); }
-    else if (e.key === 'ArrowLeft') { e.preventDefault(); back(); }
-    else if (e.key === 'Tab') {
+    if (e.key === 'Tab') {
       // Keep focus inside the tour card.
       const focusable = card.current?.querySelectorAll<HTMLElement>('button');
       if (!focusable || focusable.length === 0) return;
