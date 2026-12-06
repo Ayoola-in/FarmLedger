@@ -52,7 +52,7 @@ export default function Today() {
     return (
       <>
         <PageHead title={`${greeting()}`} sub={farm.name} />
-        <div className="card">
+        <div className="card" data-tour="first-flock">
           <Empty
             icon={<Bird size={26} />}
             title="Add your first flock"

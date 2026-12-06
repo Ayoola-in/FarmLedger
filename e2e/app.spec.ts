@@ -52,6 +52,34 @@ test('first visit: the tour walks through every screen and can be replayed from 
   expect(errors).toEqual([]);
 });
 
+test('first visit on a new farm: the tour fits an empty farm and never stalls', async ({ page }) => {
+  test.setTimeout(90_000);
+  const errors = watchErrors(page);
+  await page.goto('/onboarding');
+  await page.getByLabel('Farm name').fill('Test Farm');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('dialog', { name: 'Welcome to FarmLedger' })).toBeVisible();
+  const titles: string[] = [];
+  for (let i = 0; i < 20; i++) {
+    // Each step should be on screen promptly, not after waiting for content that doesn't exist.
+    const card = page.locator('.tour-card.in');
+    await expect(card).toBeVisible({ timeout: 1500 });
+    const title = (await card.locator('h2').textContent()) ?? '';
+    titles.push(title);
+    if (title === 'Add your first flock') await expect(page.locator('.tour-spot')).not.toHaveClass(/none/);
+    if (title === 'You’re ready') await expect(card).toContainText('first flock');
+    const next = card.getByRole('button', { name: /^(Next|Finish|Show me around)$/ });
+    const label = await next.textContent();
+    await next.click();
+    if (label === 'Finish') break;
+  }
+  expect(titles).toContain('Add your first flock');
+  expect(titles).not.toContain('Log the daily work');
+  expect(titles).not.toContain('Needs attention');
+  await expect(page.locator('.tour')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 async function openDemo(page: Page) {
   await page.goto('/');
   await page.getByRole('button', { name: 'Try the demo farm' }).click();

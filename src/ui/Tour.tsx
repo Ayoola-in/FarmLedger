@@ -8,7 +8,7 @@ import { useFarm } from './farm';
 
 const DONE_KEY = 'farmledger-tour-done';
 
-interface StepContext { mobile: boolean; canManage: boolean }
+interface StepContext { mobile: boolean; canManage: boolean; hasFlocks: boolean }
 interface Step {
   id: string;
   route?: string;
@@ -18,6 +18,8 @@ interface Step {
   body: (c: StepContext) => string;
   managers?: boolean;
   cloud?: boolean;
+  /** Only shown when this holds, so a step never points at something the farm doesn't have yet. */
+  when?: (c: StepContext) => boolean;
 }
 
 const STEPS: Step[] = [
@@ -27,17 +29,24 @@ const STEPS: Step[] = [
     body: () => 'Here’s a quick look at each screen and where to log your daily records. It takes about a minute, and you can leave at any time.',
   },
   {
-    id: 'quick', route: '/app', target: '[data-tour="quick"]',
+    id: 'first-flock', route: '/app', target: '[data-tour="first-flock"]', when: ({ hasFlocks }) => !hasFlocks,
+    title: 'Add your first flock',
+    body: ({ canManage }) => canManage
+      ? 'Everything starts with a flock. Once you add one, this screen shows quick buttons for daily records, your key figures and anything that needs attention.'
+      : 'Your manager hasn’t added a flock yet. Once they do, this screen shows quick buttons for daily records and anything that needs attention.',
+  },
+  {
+    id: 'quick', route: '/app', target: '[data-tour="quick"]', when: ({ hasFlocks }) => hasFlocks,
     title: 'Log the daily work',
     body: ({ canManage }) => `Eggs collected, feed used and deaths are the records worth logging every day. Tap one, enter the numbers and save.${canManage ? ' Sales can be recorded here too.' : ''}`,
   },
   {
-    id: 'tiles', route: '/app', target: 'section[aria-label="Key figures"]',
+    id: 'tiles', route: '/app', target: 'section[aria-label="Key figures"]', when: ({ hasFlocks }) => hasFlocks,
     title: 'Your farm at a glance',
     body: ({ canManage }) => `Eggs today, birds alive, laying rate and feed in stock update as soon as a record is saved.${canManage ? ' Profit is only shown to owners and managers.' : ''}`,
   },
   {
-    id: 'attention', route: '/app', target: '[aria-labelledby="attention"]',
+    id: 'attention', route: '/app', target: '[aria-labelledby="attention"]', when: ({ hasFlocks }) => hasFlocks,
     title: 'Needs attention',
     body: () => 'Missing egg logs, low feed, vaccinations that are due and drops in laying appear here. Tap an item to deal with it.',
   },
@@ -59,12 +68,12 @@ const STEPS: Step[] = [
     body: () => 'Each batch of birds is a flock. Open one to see its age, laying rate, losses and full history.',
   },
   {
-    id: 'eggs', route: '/app/eggs', target: '.filter-bar, [data-tour="records"]',
+    id: 'eggs', route: '/app/eggs', target: '[data-tour="records"]',
     title: 'Egg records',
     body: () => 'Every collection you’ve logged, with a 30-day trend above. Filter by flock or period, and export to CSV when you need a copy.',
   },
   {
-    id: 'feed', route: '/app/feed', target: 'section[aria-label="Feed stock"]',
+    id: 'feed', route: '/app/feed', target: '[data-tour="feed"]',
     title: 'Feed stock',
     body: () => 'Record feed purchases and daily use. FarmLedger works out how many days each feed type will last and warns you before it runs out.',
   },
@@ -96,7 +105,7 @@ const STEPS: Step[] = [
   {
     id: 'done', route: '/app',
     title: 'You’re ready',
-    body: () => 'Start by logging today’s eggs. You can take this tour again at any time from Settings.',
+    body: ({ hasFlocks, canManage }) => `${hasFlocks ? 'Start by logging today’s eggs.' : canManage ? 'Start by adding your first flock.' : 'You can start logging once your first flock is added.'} You can take this tour again at any time from Settings.`,
   },
 ];
 
@@ -118,13 +127,14 @@ function findTarget(selector: string | undefined): HTMLElement | null {
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export function TourProvider({ children }: { children: ReactNode }) {
-  const { canManage, workspace } = useFarm();
+  const { canManage, workspace, records } = useFarm();
+  const hasFlocks = records.flocks.length > 0;
   const location = useLocation();
   const [index, setIndex] = useState<number | null>(null);
 
   const steps = useMemo(
-    () => STEPS.filter((s) => (!s.managers || canManage) && (!s.cloud || workspace.mode === 'cloud')),
-    [canManage, workspace.mode],
+    () => STEPS.filter((s) => (!s.managers || canManage) && (!s.cloud || workspace.mode === 'cloud') && (!s.when || s.when({ mobile: false, canManage, hasFlocks }))),
+    [canManage, workspace.mode, hasFlocks],
   );
 
   const start = useCallback(() => setIndex(0), []);
@@ -152,7 +162,7 @@ export function TourProvider({ children }: { children: ReactNode }) {
           index={index}
           onIndex={setIndex}
           onFinish={finish}
-          context={{ mobile: false, canManage }}
+          context={{ mobile: false, canManage, hasFlocks }}
         />
       )}
     </TourContext.Provider>
@@ -194,7 +204,7 @@ function TourOverlay({ steps, index, onIndex, onFinish, context }: {
     let timer: ReturnType<typeof setTimeout>;
     const look = () => {
       const el = findTarget(step.target);
-      if (!el && tries++ < 25) {
+      if (!el && tries++ < 12) {
         timer = setTimeout(look, 100);
         return;
       }
@@ -213,6 +223,10 @@ function TourOverlay({ steps, index, onIndex, onFinish, context }: {
           const offset = phone || r.height > innerHeight * 0.5 ? (phone ? 76 : 24) : (innerHeight - r.height) / 2;
           return Math.max(0, scrollY + r.top - offset);
         };
+        if (Math.abs(destination() - scrollY) <= 4) {
+          setReady(true);
+          return;
+        }
         scrollTo({ top: destination(), behavior: reducedMotion() ? 'auto' : 'smooth' });
         timer = setTimeout(() => {
           // A smooth scroll can be cut short by late layout; settle it exactly.

@@ -30,11 +30,11 @@ export default function Feed() {
       </PageHead>
 
       {stock.length === 0 ? (
-        <div className="card">
+        <div className="card" data-tour="feed">
           <Empty icon={<Grains size={26} />} title="No feed recorded yet" body="Record a purchase to see your stock and how many days it will last." />
         </div>
       ) : (
-        <section className="grid-2" aria-label="Feed stock">
+        <section className="grid-2" aria-label="Feed stock" data-tour="feed">
           {stock.map((s) => {
             const isLow = s.stockKg <= 0 || (s.daysLeft !== null && s.daysLeft <= low);
             const share = s.purchasedKg > 0 ? Math.max(0, Math.min(1, s.stockKg / s.purchasedKg)) : 0;
