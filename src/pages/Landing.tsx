@@ -48,7 +48,8 @@ export default function Landing() {
   const tryDemo = async () => {
     setStarting(true);
     await session.startDemo();
-    navigate('/app');
+    // Replace, like every other way into the app: the landing page would only redirect back.
+    navigate('/app', { replace: true });
   };
 
   return (

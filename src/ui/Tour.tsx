@@ -149,6 +149,11 @@ export function TourProvider({ children, onStart }: { children: ReactNode; onSta
     return () => clearTimeout(timer);
   }, [location.pathname, start]);
 
+  // Leaving the app mid-tour counts as seeing it, so it doesn't restart on return.
+  const open = useRef(false);
+  open.current = index !== null;
+  useEffect(() => () => { if (open.current) localStorage.setItem(DONE_KEY, '1'); }, []);
+
   const api = useMemo(() => ({ start, active: index !== null }), [start, index]);
 
   return (
@@ -180,6 +185,8 @@ function TourOverlay({ steps, index, onIndex, onFinish, context }: {
   const [ready, setReady] = useState(false);
   const [viewport, setViewport] = useState({ w: innerWidth, h: innerHeight });
   const target = useRef<HTMLElement | null>(null);
+  /** The screen the tour last brought the person to. */
+  const arrived = useRef<string | null>(null);
   const card = useRef<HTMLDivElement>(null);
   const primary = useRef<HTMLButtonElement>(null);
   const mobile = viewport.w < 640;
@@ -190,10 +197,18 @@ function TourOverlay({ steps, index, onIndex, onFinish, context }: {
     setReady(false);
     target.current = null;
     if (step.route && location.pathname !== step.route) {
-      // Replace rather than push, so Back after the tour doesn't walk through its screens.
-      navigate(step.route, { replace: true });
+      // Already brought here, so the person has moved on themselves (the phone's
+      // Back button, say): end the tour rather than drag them back.
+      if (arrived.current === step.route) {
+        onFinish();
+        return;
+      }
+      // One history entry for the whole tour: Back returns to where it was
+      // started rather than walking through every screen it showed.
+      navigate(step.route, { replace: arrived.current !== null });
       return;
     }
+    arrived.current = step.route ?? location.pathname;
     if (!step.target) {
       setBox(null);
       setReady(true);
@@ -235,7 +250,7 @@ function TourOverlay({ steps, index, onIndex, onFinish, context }: {
     };
     look();
     return () => { clearTimeout(timer); cancelAnimationFrame(frame); };
-  }, [step, location.pathname, navigate]);
+  }, [step, location.pathname, navigate, onFinish]);
 
   // Follow the target while it scrolls or the layout shifts.
   useEffect(() => {
@@ -272,13 +287,8 @@ function TourOverlay({ steps, index, onIndex, onFinish, context }: {
       else if (e.key === 'ArrowRight') { e.preventDefault(); keys.current.next(); }
       else if (e.key === 'ArrowLeft') { e.preventDefault(); keys.current.back(); }
     };
-    // The phone's Back button (or the browser's) ends the tour instead of being
-    // undone by it a moment later. Captured, so it runs before the router reacts
-    // to the same event and possibly unmounts the tour.
-    const onPop = () => keys.current.onFinish();
     addEventListener('keydown', onKey);
-    addEventListener('popstate', onPop, { capture: true });
-    return () => { removeEventListener('keydown', onKey); removeEventListener('popstate', onPop, { capture: true }); };
+    return () => removeEventListener('keydown', onKey);
   }, []);
 
   const onKeyDown = (e: KeyboardEvent) => {
