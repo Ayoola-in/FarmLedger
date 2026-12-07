@@ -1,4 +1,4 @@
-import { ArrowsClockwise, Compass, Copy, DownloadSimple, Moon, SignOut, Trash, UploadSimple, UserPlus } from '@phosphor-icons/react';
+import { ArrowsClockwise, ChatCircleText, Compass, Copy, DownloadSimple, Moon, SignOut, Trash, UploadSimple, UserPlus } from '@phosphor-icons/react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useRef, useState } from 'react';
 import { db, metaGet } from '../data/db';
@@ -23,6 +23,7 @@ export default function Settings() {
       <PageHead title="Settings" sub={`${workspace.member.display_name} · ${workspace.member.role}`} />
       {isOwner && <FarmSettings />}
       {isCloud && <Team />}
+      {isCloud && WHATSAPP_NUMBER && <WhatsApp />}
       <Appearance />
       <DataSection />
       {isCloud && workspace.member.role !== 'worker' && <History />}
@@ -69,6 +70,92 @@ function FarmSettings() {
         {error && <div className="notice bad" role="alert">{error}</div>}
         <div><button type="submit" className="btn btn-primary">Save</button></div>
       </form>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------- WhatsApp
+
+/** FarmLedger's WhatsApp Business number, digits only. Unset hides the feature. */
+const WHATSAPP_NUMBER = ((import.meta.env.VITE_WHATSAPP_NUMBER as string | undefined) ?? '').replace(/\D/g, '');
+const waLink = (text: string) => `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(text)}`;
+const showPhone = (digits: string) => `+${digits}`;
+
+function WhatsApp() {
+  const toast = useToast();
+  const [phone, setPhone] = useState<string | null | undefined>(undefined);
+  const [code, setCode] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const load = async () => {
+    const { data, error } = await supabase!.from('whatsapp_links').select('phone').maybeSingle();
+    if (error) return setFailed(true);
+    setFailed(false);
+    setPhone((data?.phone as string | null | undefined) ?? null);
+    return (data?.phone as string | null | undefined) ?? null;
+  };
+  useEffect(() => { void load(); }, []);
+
+  // While a code is showing, check every few seconds whether it has been sent.
+  useEffect(() => {
+    if (!code) return;
+    const timer = setInterval(async () => {
+      if (await load()) {
+        setCode(null);
+        toast.show('WhatsApp connected');
+      }
+    }, 4000);
+    const expire = setTimeout(() => setCode(null), 15 * 60 * 1000);
+    return () => { clearInterval(timer); clearTimeout(expire); };
+  }, [code, toast]);
+
+  const connect = async () => {
+    setBusy(true);
+    const { data, error } = await supabase!.rpc('create_whatsapp_code');
+    setBusy(false);
+    if (error) return toast.show('Couldn’t start connecting. Check your internet and try again.', { tone: 'bad' });
+    setCode(data as string);
+  };
+
+  const disconnect = async () => {
+    const { error } = await supabase!.rpc('unlink_whatsapp');
+    if (error) return toast.show('Couldn’t disconnect. Check your internet and try again.', { tone: 'bad' });
+    toast.show('WhatsApp disconnected');
+    void load();
+  };
+
+  return (
+    <section className="card card-pad stack" aria-labelledby="whatsapp">
+      <h2 id="whatsapp">WhatsApp</h2>
+      {failed && <p className="muted">Connect to the internet to set up WhatsApp.</p>}
+      {!failed && phone === undefined && <p className="muted">Loading…</p>}
+      {phone && !code && (
+        <>
+          <p>Connected to <strong>{showPhone(phone)}</strong>. Send <strong>log</strong> to FarmLedger on WhatsApp each evening and answer a few questions to record eggs, deaths and feed.</p>
+          <div className="row wrap" style={{ gap: 8 }}>
+            <a className="btn btn-primary" href={waLink('log')} target="_blank" rel="noreferrer"><ChatCircleText size={18} />Log on WhatsApp</a>
+            <button type="button" className="btn" onClick={() => void disconnect()}>Disconnect</button>
+          </div>
+        </>
+      )}
+      {phone === null && !code && (
+        <>
+          <p className="small muted">Record eggs, deaths and feed by answering a few questions on WhatsApp. Records you save there appear here under your name.</p>
+          <div><button type="button" className="btn btn-primary" disabled={busy} onClick={() => void connect()}><ChatCircleText size={18} />Connect WhatsApp</button></div>
+        </>
+      )}
+      {code && (
+        <>
+          <p>From the WhatsApp number you want to use, send this message to FarmLedger ({showPhone(WHATSAPP_NUMBER)}):</p>
+          <p className="wa-code" aria-label={`LINK ${code.split('').join(' ')}`}>LINK {code}</p>
+          <div className="row wrap" style={{ gap: 8 }}>
+            <a className="btn btn-primary" href={waLink(`LINK ${code}`)} target="_blank" rel="noreferrer"><ChatCircleText size={18} />Open WhatsApp</a>
+            <button type="button" className="btn btn-ghost" onClick={() => setCode(null)}>Cancel</button>
+          </div>
+          <p className="small muted" role="status">Waiting for your message. The code works for 15 minutes.</p>
+        </>
+      )}
     </section>
   );
 }
