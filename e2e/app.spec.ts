@@ -52,6 +52,53 @@ test('first visit: the tour walks through every screen and can be replayed from 
   expect(errors).toEqual([]);
 });
 
+test('first visit on a new farm: the tour fits an empty farm and never stalls', async ({ page }) => {
+  test.setTimeout(90_000);
+  const errors = watchErrors(page);
+  await page.goto('/onboarding');
+  await page.getByLabel('Farm name').fill('Test Farm');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('dialog', { name: 'Welcome to FarmLedger' })).toBeVisible();
+  const titles: string[] = [];
+  for (let i = 0; i < 20; i++) {
+    // Each step should be on screen promptly, not after waiting for content that doesn't exist.
+    const card = page.locator('.tour-card.in');
+    await expect(card).toBeVisible({ timeout: 1500 });
+    const title = (await card.locator('h2').textContent()) ?? '';
+    titles.push(title);
+    if (title === 'Add your first flock') await expect(page.locator('.tour-spot')).not.toHaveClass(/none/);
+    if (title === 'You’re ready') await expect(card).toContainText('first flock');
+    const next = card.getByRole('button', { name: /^(Next|Finish|Show me around)$/ });
+    const label = await next.textContent();
+    await next.click();
+    if (label === 'Finish') break;
+  }
+  expect(titles).toContain('Add your first flock');
+  expect(titles).not.toContain('Log the daily work');
+  expect(titles).not.toContain('Needs attention');
+  await expect(page.locator('.tour')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('Back during a replayed tour ends it and stays where Back went', async ({ page }) => {
+  await openDemo(page);
+  await page.goto('/app/settings');
+  await page.getByRole('button', { name: 'Take the tour' }).last().click();
+  await page.getByRole('dialog', { name: 'Welcome to FarmLedger' }).getByRole('button', { name: 'Show me around' }).click();
+  for (let i = 0; i < 12; i++) {
+    const card = page.locator('.tour-card.in');
+    if ((await card.locator('h2').textContent()) === 'Flocks') break;
+    await card.getByRole('button', { name: 'Next' }).click();
+  }
+  await expect(page).toHaveURL(/\/app\/flocks$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/app\/settings$/);
+  await expect(page.locator('.tour')).toHaveCount(0);
+  await page.waitForTimeout(800);
+  await expect(page).toHaveURL(/\/app\/settings$/);
+  await expect(page.locator('.tour')).toHaveCount(0);
+});
+
 async function openDemo(page: Page) {
   await page.goto('/');
   await page.getByRole('button', { name: 'Try the demo farm' }).click();
@@ -362,6 +409,23 @@ test('a worker sees correct bird counts but no money or management tools', async
 
   await page.getByRole('button', { name: 'Treatment' }).click();
   await expect(page.getByRole('dialog').getByLabel('Cost')).toHaveCount(0);
+
+  // Without sales, a worker's device can't know what's in store, so it doesn't guess.
+  await page.goto('/app/eggs');
+  await expect(page.locator('.tile', { hasText: 'Eggs in store' })).toHaveCount(0);
+});
+
+test('the demo shows eggs in store, a rise in deaths and what a crate costs', async ({ page }) => {
+  await openDemo(page);
+  await expect(page.getByRole('link', { name: /Deaths are up in Batch A/ })).toBeVisible();
+  await page.getByRole('link', { name: /Deaths are up in Batch A/ }).click();
+  await expect(page).toHaveURL(/\/app\/flocks\/.+/);
+  await page.goto('/app/eggs');
+  await expect(page.locator('.tile', { hasText: 'Eggs in store' })).toContainText(/\d+ crates/);
+  await page.goto('/app/reports');
+  const crates = page.getByRole('region', { name: 'What a crate costs you' });
+  await expect(crates.locator('.tile', { hasText: 'Cost to produce a crate' })).toContainText('₦');
+  await expect(crates.locator('.tile', { hasText: 'Average selling price' })).toContainText('₦4,800');
 });
 
 test('screenshots for review', async ({ page }, info) => {

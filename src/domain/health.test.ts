@@ -67,3 +67,24 @@ describe('entry checks', () => {
     expect(missingEggLogs({ flocks: [flock], egg_logs: [egg] }, '2026-01-10')).toHaveLength(0);
   });
 });
+
+describe('computeAlerts: deaths and egg store', () => {
+  const big: Flock = { ...flock, quantity: 500, acquired_on: '2025-12-01' };
+  const death = (date: string, quantity: number) => ({ ...base, id: `m${date}`, date, flock_id: 'a', quantity, cause: null });
+  it('warns when deaths jump, and escalates past 1% of the flock', () => {
+    const warn = computeAlerts({ ...empty, flocks: [big], mortality_logs: [death('2026-01-10', 3)] }, '2026-01-10', 7);
+    expect(warn).toMatchObject([{ id: 'deaths-a', level: 'warning', title: 'Deaths are up in House A' }]);
+    expect(warn[0]?.detail).toBe('3 birds died in 3 days, when there are usually almost none. Check the birds and call your vet if it continues.');
+    const bad = computeAlerts({ ...empty, flocks: [big], mortality_logs: [death('2026-01-09', 3), death('2026-01-10', 4)] }, '2026-01-10', 7);
+    expect(bad[0]?.level).toBe('critical');
+  });
+  it('warns about old unsold eggs only when sales are known', () => {
+    const egg_logs = [{ ...base, id: 'g', date: '2026-01-01', flock_id: 'a', collected: 95, broken: 5, dirty: 0 }];
+    const records = { ...empty, flocks: [big], egg_logs: [...egg_logs, { ...egg_logs[0]!, id: 'g2', date: '2026-01-12' }] };
+    expect(computeAlerts(records, '2026-01-12', 7).find((a) => a.id === 'eggs-old')).toBeUndefined();
+    const alert = computeAlerts(records, '2026-01-12', 7, { crateSize: 30 }).find((a) => a.id === 'eggs-old');
+    expect(alert).toMatchObject({ title: 'Unsold eggs are 11 days old', detail: '6 crates in store. Sell the oldest first.' });
+    const sold = { ...records, sales: [{ ...base, id: 's', date: '2026-01-05', category: 'eggs' as const, description: null, quantity: 3, amount_kobo: 1, customer_id: null, flock_id: null }] };
+    expect(computeAlerts(sold, '2026-01-12', 7, { crateSize: 30 }).find((a) => a.id === 'eggs-old')).toBeUndefined();
+  });
+});

@@ -12,15 +12,28 @@ const Landing = lazy(() => import('./pages/Landing'));
 const Auth = lazy(() => import('./pages/Auth'));
 const Onboarding = lazy(() => import('./pages/Onboarding'));
 const Invite = lazy(() => import('./pages/Invite'));
-const Today = lazy(() => import('./pages/Today'));
-const Flocks = lazy(() => import('./pages/Flocks'));
+const screens = {
+  today: () => import('./pages/Today'),
+  flocks: () => import('./pages/Flocks'),
+  eggs: () => import('./pages/Eggs'),
+  feed: () => import('./pages/Feed'),
+  health: () => import('./pages/Health'),
+  finance: () => import('./pages/Finance'),
+  reports: () => import('./pages/Reports'),
+  settings: () => import('./pages/Settings'),
+};
+const Today = lazy(screens.today);
+const Flocks = lazy(screens.flocks);
 const FlockDetail = lazy(() => import('./pages/FlockDetail'));
-const Eggs = lazy(() => import('./pages/Eggs'));
-const Feed = lazy(() => import('./pages/Feed'));
-const Health = lazy(() => import('./pages/Health'));
-const Finance = lazy(() => import('./pages/Finance'));
-const Reports = lazy(() => import('./pages/Reports'));
-const Settings = lazy(() => import('./pages/Settings'));
+const Eggs = lazy(screens.eggs);
+const Feed = lazy(screens.feed);
+const Health = lazy(screens.health);
+const Finance = lazy(screens.finance);
+const Reports = lazy(screens.reports);
+const Settings = lazy(screens.settings);
+
+/** Fetches every screen the tour visits, so none is still downloading when it gets there. */
+const preloadScreens = () => { for (const load of Object.values(screens)) void load().catch(() => undefined); };
 
 function Splash() {
   return (
@@ -61,7 +74,7 @@ function RequireWorkspace() {
   return (
     <FarmProvider fallback={<Splash />}>
       <FormsProvider>
-        <TourProvider>
+        <TourProvider onStart={preloadScreens}>
           <Shell>
             <Suspense fallback={null}><Outlet /></Suspense>
           </Shell>

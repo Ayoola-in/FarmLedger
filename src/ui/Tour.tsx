@@ -8,7 +8,7 @@ import { useFarm } from './farm';
 
 const DONE_KEY = 'farmledger-tour-done';
 
-interface StepContext { mobile: boolean; canManage: boolean }
+interface StepContext { mobile: boolean; canManage: boolean; hasFlocks: boolean }
 interface Step {
   id: string;
   route?: string;
@@ -18,6 +18,8 @@ interface Step {
   body: (c: StepContext) => string;
   managers?: boolean;
   cloud?: boolean;
+  /** Only shown when this holds, so a step never points at something the farm doesn't have yet. */
+  when?: (c: StepContext) => boolean;
 }
 
 const STEPS: Step[] = [
@@ -27,17 +29,24 @@ const STEPS: Step[] = [
     body: () => 'Here’s a quick look at each screen and where to log your daily records. It takes about a minute, and you can leave at any time.',
   },
   {
-    id: 'quick', route: '/app', target: '[data-tour="quick"]',
+    id: 'first-flock', route: '/app', target: '[data-tour="first-flock"]', when: ({ hasFlocks }) => !hasFlocks,
+    title: 'Add your first flock',
+    body: ({ canManage }) => canManage
+      ? 'Everything starts with a flock. Once you add one, this screen shows quick buttons for daily records, your key figures and anything that needs attention.'
+      : 'Your manager hasn’t added a flock yet. Once they do, this screen shows quick buttons for daily records and anything that needs attention.',
+  },
+  {
+    id: 'quick', route: '/app', target: '[data-tour="quick"]', when: ({ hasFlocks }) => hasFlocks,
     title: 'Log the daily work',
     body: ({ canManage }) => `Eggs collected, feed used and deaths are the records worth logging every day. Tap one, enter the numbers and save.${canManage ? ' Sales can be recorded here too.' : ''}`,
   },
   {
-    id: 'tiles', route: '/app', target: 'section[aria-label="Key figures"]',
+    id: 'tiles', route: '/app', target: 'section[aria-label="Key figures"]', when: ({ hasFlocks }) => hasFlocks,
     title: 'Your farm at a glance',
     body: ({ canManage }) => `Eggs today, birds alive, laying rate and feed in stock update as soon as a record is saved.${canManage ? ' Profit is only shown to owners and managers.' : ''}`,
   },
   {
-    id: 'attention', route: '/app', target: '[aria-labelledby="attention"]',
+    id: 'attention', route: '/app', target: '[aria-labelledby="attention"]', when: ({ hasFlocks }) => hasFlocks,
     title: 'Needs attention',
     body: () => 'Missing egg logs, low feed, vaccinations that are due and drops in laying appear here. Tap an item to deal with it.',
   },
@@ -59,12 +68,12 @@ const STEPS: Step[] = [
     body: () => 'Each batch of birds is a flock. Open one to see its age, laying rate, losses and full history.',
   },
   {
-    id: 'eggs', route: '/app/eggs', target: '.filter-bar, [data-tour="records"]',
+    id: 'eggs', route: '/app/eggs', target: '[data-tour="records"]',
     title: 'Egg records',
     body: () => 'Every collection you’ve logged, with a 30-day trend above. Filter by flock or period, and export to CSV when you need a copy.',
   },
   {
-    id: 'feed', route: '/app/feed', target: 'section[aria-label="Feed stock"]',
+    id: 'feed', route: '/app/feed', target: '[data-tour="feed"]',
     title: 'Feed stock',
     body: () => 'Record feed purchases and daily use. FarmLedger works out how many days each feed type will last and warns you before it runs out.',
   },
@@ -96,7 +105,7 @@ const STEPS: Step[] = [
   {
     id: 'done', route: '/app',
     title: 'You’re ready',
-    body: () => 'Start by logging today’s eggs. You can take this tour again at any time from Settings.',
+    body: ({ hasFlocks, canManage }) => `${hasFlocks ? 'Start by logging today’s eggs.' : canManage ? 'Start by adding your first flock.' : 'You can start logging once your first flock is added.'} You can take this tour again at any time from Settings.`,
   },
 ];
 
@@ -115,19 +124,18 @@ function findTarget(selector: string | undefined): HTMLElement | null {
   return null;
 }
 
-const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-export function TourProvider({ children }: { children: ReactNode }) {
-  const { canManage, workspace } = useFarm();
+export function TourProvider({ children, onStart }: { children: ReactNode; onStart?: () => void }) {
+  const { canManage, workspace, records } = useFarm();
+  const hasFlocks = records.flocks.length > 0;
   const location = useLocation();
   const [index, setIndex] = useState<number | null>(null);
 
   const steps = useMemo(
-    () => STEPS.filter((s) => (!s.managers || canManage) && (!s.cloud || workspace.mode === 'cloud')),
-    [canManage, workspace.mode],
+    () => STEPS.filter((s) => (!s.managers || canManage) && (!s.cloud || workspace.mode === 'cloud') && (!s.when || s.when({ mobile: false, canManage, hasFlocks }))),
+    [canManage, workspace.mode, hasFlocks],
   );
 
-  const start = useCallback(() => setIndex(0), []);
+  const start = useCallback(() => { onStart?.(); setIndex(0); }, [onStart]);
   const finish = useCallback(() => {
     localStorage.setItem(DONE_KEY, '1');
     setIndex(null);
@@ -141,6 +149,11 @@ export function TourProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(timer);
   }, [location.pathname, start]);
 
+  // Leaving the app mid-tour counts as seeing it, so it doesn't restart on return.
+  const open = useRef(false);
+  open.current = index !== null;
+  useEffect(() => () => { if (open.current) localStorage.setItem(DONE_KEY, '1'); }, []);
+
   const api = useMemo(() => ({ start, active: index !== null }), [start, index]);
 
   return (
@@ -152,7 +165,7 @@ export function TourProvider({ children }: { children: ReactNode }) {
           index={index}
           onIndex={setIndex}
           onFinish={finish}
-          context={{ mobile: false, canManage }}
+          context={{ mobile: false, canManage, hasFlocks }}
         />
       )}
     </TourContext.Provider>
@@ -172,6 +185,8 @@ function TourOverlay({ steps, index, onIndex, onFinish, context }: {
   const [ready, setReady] = useState(false);
   const [viewport, setViewport] = useState({ w: innerWidth, h: innerHeight });
   const target = useRef<HTMLElement | null>(null);
+  /** The screen the tour last brought the person to. */
+  const arrived = useRef<string | null>(null);
   const card = useRef<HTMLDivElement>(null);
   const primary = useRef<HTMLButtonElement>(null);
   const mobile = viewport.w < 640;
@@ -182,9 +197,18 @@ function TourOverlay({ steps, index, onIndex, onFinish, context }: {
     setReady(false);
     target.current = null;
     if (step.route && location.pathname !== step.route) {
-      navigate(step.route);
+      // Already brought here, so the person has moved on themselves (the phone's
+      // Back button, say): end the tour rather than drag them back.
+      if (arrived.current === step.route) {
+        onFinish();
+        return;
+      }
+      // One history entry for the whole tour: Back returns to where it was
+      // started rather than walking through every screen it showed.
+      navigate(step.route, { replace: arrived.current !== null });
       return;
     }
+    arrived.current = step.route ?? location.pathname;
     if (!step.target) {
       setBox(null);
       setReady(true);
@@ -192,9 +216,10 @@ function TourOverlay({ steps, index, onIndex, onFinish, context }: {
     }
     let tries = 0;
     let timer: ReturnType<typeof setTimeout>;
+    let frame = 0;
     const look = () => {
       const el = findTarget(step.target);
-      if (!el && tries++ < 25) {
+      if (!el && tries++ < 12) {
         timer = setTimeout(look, 100);
         return;
       }
@@ -204,26 +229,28 @@ function TourOverlay({ steps, index, onIndex, onFinish, context }: {
         setReady(true);
         return;
       }
-      // Let a freshly opened screen finish laying out before measuring.
-      timer = setTimeout(() => {
-        const destination = () => {
-          const r = el.getBoundingClientRect();
-          const phone = innerWidth < 640;
-          // On phones the card sits at the bottom, so keep the target just under the top bar.
-          const offset = phone || r.height > innerHeight * 0.5 ? (phone ? 76 : 24) : (innerHeight - r.height) / 2;
-          return Math.max(0, scrollY + r.top - offset);
-        };
-        scrollTo({ top: destination(), behavior: reducedMotion() ? 'auto' : 'smooth' });
+      // Wait a frame for the screen to lay out, jump the target into view and
+      // show the card straight away; the spotlight's own transition supplies
+      // the movement, so there is no dimmed, empty pause between steps.
+      const destination = () => {
+        const r = el.getBoundingClientRect();
+        const phone = innerWidth < 640;
+        // On phones the card sits at the bottom, so keep the target just under the top bar.
+        const offset = phone || r.height > innerHeight * 0.5 ? (phone ? 76 : 24) : (innerHeight - r.height) / 2;
+        return Math.max(0, scrollY + r.top - offset);
+      };
+      frame = requestAnimationFrame(() => {
+        if (Math.abs(destination() - scrollY) > 4) scrollTo({ top: destination(), behavior: 'instant' });
+        setReady(true);
+        // Charts and lists can still grow after the first frame; settle once more.
         timer = setTimeout(() => {
-          // A smooth scroll can be cut short by late layout; settle it exactly.
-          if (Math.abs(destination() - scrollY) > 4) scrollTo({ top: destination() });
-          setReady(true);
-        }, 420);
-      }, 120);
+          if (Math.abs(destination() - scrollY) > 40) scrollTo({ top: destination(), behavior: 'instant' });
+        }, 300);
+      });
     };
     look();
-    return () => clearTimeout(timer);
-  }, [step, location.pathname, navigate]);
+    return () => { clearTimeout(timer); cancelAnimationFrame(frame); };
+  }, [step, location.pathname, navigate, onFinish]);
 
   // Follow the target while it scrolls or the layout shifts.
   useEffect(() => {

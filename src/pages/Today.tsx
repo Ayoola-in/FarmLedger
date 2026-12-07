@@ -41,10 +41,10 @@ export default function Today() {
     return {
       active, birds, eggsToday, eggsYesterday, feedKg, soonest, laying, days, eggSeries,
       missing: missingEggLogs(records, today),
-      alerts: computeAlerts(records, today, farm.low_feed_days),
+      alerts: computeAlerts(records, today, farm.low_feed_days, canManage ? { crateSize: farm.crate_size } : undefined),
       month: canManage ? profitAndLoss(records, startOfMonth(today), today) : null,
     };
-  }, [records, today, canManage, farm.low_feed_days]);
+  }, [records, today, canManage, farm.low_feed_days, farm.crate_size]);
 
   const crates = eggsCrates(view.eggsToday, farm.crate_size);
 
@@ -52,7 +52,7 @@ export default function Today() {
     return (
       <>
         <PageHead title={`${greeting()}`} sub={farm.name} />
-        <div className="card">
+        <div className="card" data-tour="first-flock">
           <Empty
             icon={<Bird size={26} />}
             title="Add your first flock"
