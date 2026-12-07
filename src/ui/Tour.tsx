@@ -124,9 +124,7 @@ function findTarget(selector: string | undefined): HTMLElement | null {
   return null;
 }
 
-const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-export function TourProvider({ children }: { children: ReactNode }) {
+export function TourProvider({ children, onStart }: { children: ReactNode; onStart?: () => void }) {
   const { canManage, workspace, records } = useFarm();
   const hasFlocks = records.flocks.length > 0;
   const location = useLocation();
@@ -137,7 +135,7 @@ export function TourProvider({ children }: { children: ReactNode }) {
     [canManage, workspace.mode, hasFlocks],
   );
 
-  const start = useCallback(() => setIndex(0), []);
+  const start = useCallback(() => { onStart?.(); setIndex(0); }, [onStart]);
   const finish = useCallback(() => {
     localStorage.setItem(DONE_KEY, '1');
     setIndex(null);
@@ -192,7 +190,8 @@ function TourOverlay({ steps, index, onIndex, onFinish, context }: {
     setReady(false);
     target.current = null;
     if (step.route && location.pathname !== step.route) {
-      navigate(step.route);
+      // Replace rather than push, so Back after the tour doesn't walk through its screens.
+      navigate(step.route, { replace: true });
       return;
     }
     if (!step.target) {
@@ -202,6 +201,7 @@ function TourOverlay({ steps, index, onIndex, onFinish, context }: {
     }
     let tries = 0;
     let timer: ReturnType<typeof setTimeout>;
+    let frame = 0;
     const look = () => {
       const el = findTarget(step.target);
       if (!el && tries++ < 12) {
@@ -214,29 +214,27 @@ function TourOverlay({ steps, index, onIndex, onFinish, context }: {
         setReady(true);
         return;
       }
-      // Let a freshly opened screen finish laying out before measuring.
-      timer = setTimeout(() => {
-        const destination = () => {
-          const r = el.getBoundingClientRect();
-          const phone = innerWidth < 640;
-          // On phones the card sits at the bottom, so keep the target just under the top bar.
-          const offset = phone || r.height > innerHeight * 0.5 ? (phone ? 76 : 24) : (innerHeight - r.height) / 2;
-          return Math.max(0, scrollY + r.top - offset);
-        };
-        if (Math.abs(destination() - scrollY) <= 4) {
-          setReady(true);
-          return;
-        }
-        scrollTo({ top: destination(), behavior: reducedMotion() ? 'auto' : 'smooth' });
+      // Wait a frame for the screen to lay out, jump the target into view and
+      // show the card straight away; the spotlight's own transition supplies
+      // the movement, so there is no dimmed, empty pause between steps.
+      const destination = () => {
+        const r = el.getBoundingClientRect();
+        const phone = innerWidth < 640;
+        // On phones the card sits at the bottom, so keep the target just under the top bar.
+        const offset = phone || r.height > innerHeight * 0.5 ? (phone ? 76 : 24) : (innerHeight - r.height) / 2;
+        return Math.max(0, scrollY + r.top - offset);
+      };
+      frame = requestAnimationFrame(() => {
+        if (Math.abs(destination() - scrollY) > 4) scrollTo({ top: destination(), behavior: 'instant' });
+        setReady(true);
+        // Charts and lists can still grow after the first frame; settle once more.
         timer = setTimeout(() => {
-          // A smooth scroll can be cut short by late layout; settle it exactly.
-          if (Math.abs(destination() - scrollY) > 4) scrollTo({ top: destination() });
-          setReady(true);
-        }, 420);
-      }, 120);
+          if (Math.abs(destination() - scrollY) > 40) scrollTo({ top: destination(), behavior: 'instant' });
+        }, 300);
+      });
     };
     look();
-    return () => clearTimeout(timer);
+    return () => { clearTimeout(timer); cancelAnimationFrame(frame); };
   }, [step, location.pathname, navigate]);
 
   // Follow the target while it scrolls or the layout shifts.
@@ -274,8 +272,13 @@ function TourOverlay({ steps, index, onIndex, onFinish, context }: {
       else if (e.key === 'ArrowRight') { e.preventDefault(); keys.current.next(); }
       else if (e.key === 'ArrowLeft') { e.preventDefault(); keys.current.back(); }
     };
+    // The phone's Back button (or the browser's) ends the tour instead of being
+    // undone by it a moment later. Captured, so it runs before the router reacts
+    // to the same event and possibly unmounts the tour.
+    const onPop = () => keys.current.onFinish();
     addEventListener('keydown', onKey);
-    return () => removeEventListener('keydown', onKey);
+    addEventListener('popstate', onPop, { capture: true });
+    return () => { removeEventListener('keydown', onKey); removeEventListener('popstate', onPop, { capture: true }); };
   }, []);
 
   const onKeyDown = (e: KeyboardEvent) => {

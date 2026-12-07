@@ -80,6 +80,22 @@ test('first visit on a new farm: the tour fits an empty farm and never stalls', 
   expect(errors).toEqual([]);
 });
 
+test('first visit: Back ends the tour instead of being undone by it', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Try the demo farm' }).click();
+  await page.getByRole('dialog', { name: 'Welcome to FarmLedger' }).getByRole('button', { name: 'Show me around' }).click();
+  for (let i = 0; i < 12; i++) {
+    const card = page.locator('.tour-card.in');
+    if ((await card.locator('h2').textContent()) === 'Flocks') break;
+    await card.getByRole('button', { name: 'Next' }).click();
+  }
+  await expect(page).toHaveURL(/\/app\/flocks$/);
+  await page.goBack();
+  await expect(page.locator('.tour')).toHaveCount(0);
+  await page.waitForTimeout(500);
+  await expect(page.locator('.tour')).toHaveCount(0);
+});
+
 async function openDemo(page: Page) {
   await page.goto('/');
   await page.getByRole('button', { name: 'Try the demo farm' }).click();
