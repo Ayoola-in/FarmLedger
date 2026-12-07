@@ -1,7 +1,8 @@
 import { Egg, PencilSimple, Plus, Trash } from '@phosphor-icons/react';
 import { useMemo, useState } from 'react';
 import { addDays, formatDay, formatDayShort, lastNDays } from '../domain/dates';
-import { eggsCrates, goodEggs } from '../domain/metrics';
+import { OLD_EGG_DAYS } from '../domain/health';
+import { eggsCrates, eggStore, goodEggs } from '../domain/metrics';
 import { LineChart } from '../ui/charts';
 import { useFarm } from '../ui/farm';
 import { useForms } from '../ui/forms';
@@ -12,7 +13,7 @@ import { download, Empty, PageHead, Tile } from '../ui/kit';
 const PAGE = 30;
 
 export default function Eggs() {
-  const { records, today, workspace, canEdit, remove } = useFarm();
+  const { records, today, workspace, canEdit, canManage, remove } = useFarm();
   const forms = useForms();
   const [limit, setLimit] = useState(PAGE);
   const [flockFilter, setFlockFilter] = useState('');
@@ -32,8 +33,9 @@ export default function Eggs() {
       week: total(addDays(today, -6), today),
       lastWeek: total(addDays(today, -13), addDays(today, -7)),
       flockName: new Map(records.flocks.map((f) => [f.id, f.name])),
+      store: eggStore(records, crate, today),
     };
-  }, [records, today]);
+  }, [records, today, crate]);
 
   const range = periodRange(period, today);
   const shown = view.logs.filter((l) => l.date >= range.from && l.date <= range.to && (!flockFilter || l.flock_id === flockFilter));
@@ -60,6 +62,7 @@ export default function Eggs() {
         <Tile label="Collected today" value={view.today.toLocaleString()} note={`${view.good.toLocaleString()} good`} />
         <Tile label="Last 7 days" value={view.week.toLocaleString()} note={`${crates.crates} crates, ${crates.loose} eggs`} />
         <Tile label="Against previous 7 days" value={change === null ? '–' : `${change > 0 ? '+' : ''}${change}%`} note={`Previous: ${view.lastWeek.toLocaleString()}`} />
+        {canManage && <StoreTile store={view.store} crate={crate} />}
       </section>
       <section className="card">
         <div className="card-head"><h2>Daily collection, last 30 days</h2></div>
@@ -131,4 +134,16 @@ export default function Eggs() {
       </section>
     </div>
   );
+}
+
+/** Eggs on hand: laid less broken and sold. Only shown to those who see sales. */
+function StoreTile({ store, crate }: { store: ReturnType<typeof eggStore>; crate: number }) {
+  const { crates, loose } = eggsCrates(store.eggs, crate);
+  const note = store.unlogged > 0
+    ? `${store.unlogged.toLocaleString()} more eggs sold than logged. Check for missed egg records.`
+    : store.oldestDays === null ? 'Nothing waiting to be sold'
+    : store.oldestDays === 0 ? 'All laid today'
+    : `Oldest laid ${store.oldestDays} day${store.oldestDays === 1 ? '' : 's'} ago${store.oldestDays >= OLD_EGG_DAYS ? '. Sell these first.' : ''}`;
+  const value = `${crates.toLocaleString()} crate${crates === 1 ? '' : 's'}${loose > 0 ? `, ${loose} eggs` : ''}`;
+  return <Tile label="Eggs in store" value={value} note={note} />;
 }

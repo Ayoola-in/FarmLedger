@@ -1,5 +1,5 @@
 import { addDays, daysBetween } from './dates';
-import { birdsAlive, feedStock, layingRate } from './metrics';
+import { birdsAlive, eggsCrates, eggStore, feedStock, layingRate, mortalitySpike } from './metrics';
 import type { Day, FarmRecords, Flock, ScheduleItem } from './types';
 
 /** Common layer-programme starting point. Farmers edit it with their vet. */
@@ -57,8 +57,28 @@ export interface Alert {
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-export function computeAlerts(records: FarmRecords, on: Day, lowFeedDays: number): Alert[] {
+/** Unsold eggs older than this lose quality fast without refrigeration. */
+export const OLD_EGG_DAYS = 10;
+
+/**
+ * Pass `eggs` only for someone who can see sales: without them every egg
+ * would look unsold.
+ */
+export function computeAlerts(records: FarmRecords, on: Day, lowFeedDays: number, eggs?: { crateSize: number }): Alert[] {
   const alerts: Alert[] = [];
+
+  for (const flock of records.flocks) {
+    if (flock.deleted_at || flock.status !== 'active') continue;
+    const spike = mortalitySpike(flock, records, on);
+    if (!spike) continue;
+    alerts.push({
+      id: `deaths-${flock.id}`,
+      level: spike.recent >= spike.birds * 0.01 ? 'critical' : 'warning',
+      title: `Deaths are up in ${flock.name}`,
+      detail: `${plural(spike.recent, 'bird')} died in 3 days, ${spike.usual < 0.5 ? 'when there are usually almost none' : `against about ${Math.round(spike.usual)} normally`}. Check the birds and call your vet if it continues.`,
+      link: `/app/flocks/${flock.id}`,
+    });
+  }
 
   for (const dose of dosesDue(records, on)) {
     if (dose.daysUntil > 3) continue;
@@ -90,6 +110,14 @@ export function computeAlerts(records: FarmRecords, on: Day, lowFeedDays: number
     if (recent !== null && earlier !== null && earlier >= 0.2 && recent < earlier * 0.85) {
       const drop = Math.round((1 - recent / earlier) * 100);
       alerts.push({ id: `lay-${flock.id}`, level: 'warning', title: `Laying has dropped in ${flock.name}`, detail: `Down ${drop}% on the previous week`, link: `/app/flocks/${flock.id}` });
+    }
+  }
+
+  if (eggs) {
+    const store = eggStore(records, eggs.crateSize, on);
+    if (store.oldestDays !== null && store.oldestDays >= OLD_EGG_DAYS && store.eggs >= eggs.crateSize) {
+      const { crates } = eggsCrates(store.eggs, eggs.crateSize);
+      alerts.push({ id: 'eggs-old', level: 'warning', title: `Unsold eggs are ${store.oldestDays} days old`, detail: `${plural(crates, 'crate')} in store. Sell the oldest first.`, link: '/app/eggs' });
     }
   }
 

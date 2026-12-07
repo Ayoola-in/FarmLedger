@@ -80,9 +80,10 @@ test('first visit on a new farm: the tour fits an empty farm and never stalls', 
   expect(errors).toEqual([]);
 });
 
-test('first visit: Back ends the tour instead of being undone by it', async ({ page }) => {
-  await page.goto('/');
-  await page.getByRole('button', { name: 'Try the demo farm' }).click();
+test('Back during a replayed tour ends it and stays where Back went', async ({ page }) => {
+  await openDemo(page);
+  await page.goto('/app/settings');
+  await page.getByRole('button', { name: 'Take the tour' }).last().click();
   await page.getByRole('dialog', { name: 'Welcome to FarmLedger' }).getByRole('button', { name: 'Show me around' }).click();
   for (let i = 0; i < 12; i++) {
     const card = page.locator('.tour-card.in');
@@ -91,8 +92,10 @@ test('first visit: Back ends the tour instead of being undone by it', async ({ p
   }
   await expect(page).toHaveURL(/\/app\/flocks$/);
   await page.goBack();
+  await expect(page).toHaveURL(/\/app\/settings$/);
   await expect(page.locator('.tour')).toHaveCount(0);
-  await page.waitForTimeout(500);
+  await page.waitForTimeout(800);
+  await expect(page).toHaveURL(/\/app\/settings$/);
   await expect(page.locator('.tour')).toHaveCount(0);
 });
 
@@ -406,6 +409,23 @@ test('a worker sees correct bird counts but no money or management tools', async
 
   await page.getByRole('button', { name: 'Treatment' }).click();
   await expect(page.getByRole('dialog').getByLabel('Cost')).toHaveCount(0);
+
+  // Without sales, a worker's device can't know what's in store, so it doesn't guess.
+  await page.goto('/app/eggs');
+  await expect(page.locator('.tile', { hasText: 'Eggs in store' })).toHaveCount(0);
+});
+
+test('the demo shows eggs in store, a rise in deaths and what a crate costs', async ({ page }) => {
+  await openDemo(page);
+  await expect(page.getByRole('link', { name: /Deaths are up in Batch A/ })).toBeVisible();
+  await page.getByRole('link', { name: /Deaths are up in Batch A/ }).click();
+  await expect(page).toHaveURL(/\/app\/flocks\/.+/);
+  await page.goto('/app/eggs');
+  await expect(page.locator('.tile', { hasText: 'Eggs in store' })).toContainText(/\d+ crates/);
+  await page.goto('/app/reports');
+  const crates = page.getByRole('region', { name: 'What a crate costs you' });
+  await expect(crates.locator('.tile', { hasText: 'Cost to produce a crate' })).toContainText('₦');
+  await expect(crates.locator('.tile', { hasText: 'Average selling price' })).toContainText('₦4,800');
 });
 
 test('screenshots for review', async ({ page }, info) => {

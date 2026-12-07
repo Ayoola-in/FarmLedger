@@ -3,6 +3,8 @@ import { addDays, daysBetween, today } from './dates';
 import { koboToInput, parseNaira } from './money';
 import {
   birdsAlive,
+  crateEconomics,
+  eggStore,
   eggsCrates,
   feedCostPerKg,
   feedStock,
@@ -10,6 +12,7 @@ import {
   flockPnl,
   goodEggs,
   layingRate,
+  mortalitySpike,
   profitAndLoss,
   saleBalance,
 } from './metrics';
@@ -186,5 +189,87 @@ describe('flockPnl', () => {
       profitKobo: 905_000,
       costPerBirdKobo: 10_950,
     });
+  });
+});
+
+describe('eggStore', () => {
+  const log = (date: string, collected: number, broken = 0): EggLog =>
+    ({ ...base, id: `g${date}`, date, flock_id: 'a', collected, broken, dirty: 5 });
+  it('counts collected less broken and sold, with dirty eggs still sellable', () => {
+    const store = eggStore({ egg_logs: [log('2026-01-01', 100, 10)], sales: [sale({ date: '2026-01-02', quantity: 2 })] }, 30, '2026-01-02');
+    expect(store).toEqual({ eggs: 30, oldestDays: 1, unlogged: 0 });
+  });
+  it('sells the oldest eggs first, so only newer eggs age', () => {
+    const store = eggStore({ egg_logs: [log('2026-01-01', 60), log('2026-01-05', 60)], sales: [sale({ date: '2026-01-06', quantity: 2 })] }, 30, '2026-01-10');
+    expect(store).toEqual({ eggs: 60, oldestDays: 5, unlogged: 0 });
+  });
+  it('ignores bird sales, deleted records and future dates, and handles half crates', () => {
+    const store = eggStore({
+      egg_logs: [log('2026-01-01', 90), { ...log('2026-01-02', 500), deleted_at: 'x' }, log('2026-01-09', 30)],
+      sales: [sale({ quantity: 0.5 }), sale({ category: 'birds', quantity: 50 }), sale({ quantity: 1, deleted_at: 'x' })],
+    }, 30, '2026-01-05');
+    expect(store).toEqual({ eggs: 75, oldestDays: 4, unlogged: 0 });
+  });
+  it('reports eggs sold beyond what was logged', () => {
+    expect(eggStore({ egg_logs: [log('2026-01-01', 30)], sales: [sale({ quantity: 3 })] }, 30, '2026-01-05'))
+      .toEqual({ eggs: 0, oldestDays: null, unlogged: 60 });
+  });
+});
+
+describe('mortalitySpike', () => {
+  const big = { ...flock, quantity: 1000, acquired_on: '2025-12-01' };
+  const records = (mortality_logs: MortalityLog[]) => ({ mortality_logs, sales: [] });
+  const steady = Array.from({ length: 28 }, (_, i) => death(1, addDays('2026-01-07', -i), { flock_id: 'a' }));
+  it('stays quiet at a flock’s normal rate', () => {
+    const recent = [death(1, '2026-01-08'), death(1, '2026-01-09'), death(1, '2026-01-10')];
+    expect(mortalitySpike(big, records([...steady, ...recent]), '2026-01-10')).toBeNull();
+  });
+  it('flags deaths far above the normal rate', () => {
+    const spike = mortalitySpike(big, records([...steady.slice(0, 4), death(6, '2026-01-09'), death(5, '2026-01-10')]), '2026-01-10');
+    expect(spike).toMatchObject({ recent: 11 });
+    expect(spike?.usual).toBeCloseTo(4 / 28 * 3);
+    expect(spike?.birds).toBe(996);
+  });
+  it('ignores a couple of deaths and other flocks', () => {
+    expect(mortalitySpike(big, records([death(2, '2026-01-10')]), '2026-01-10')).toBeNull();
+    expect(mortalitySpike(big, records([death(9, '2026-01-10', { flock_id: 'b' })]), '2026-01-10')).toBeNull();
+  });
+  it('needs more than 0.3% of a large flock', () => {
+    expect(mortalitySpike({ ...big, quantity: 5000 }, records([death(3, '2026-01-10')]), '2026-01-10')).toBeNull();
+    expect(mortalitySpike(big, records([death(4, '2026-01-10')]), '2026-01-10')).not.toBeNull();
+  });
+  it('judges a newly arrived flock on its days on the farm only', () => {
+    const fresh = { ...big, acquired_on: '2026-01-06' };
+    expect(mortalitySpike(fresh, records([death(1, '2026-01-06'), death(1, '2026-01-07'), death(4, '2026-01-10')]), '2026-01-10')).toBeNull();
+  });
+});
+
+describe('crateEconomics', () => {
+  const broilers: Flock = { ...flock, id: 'b', name: 'Broilers' };
+  const records = (): FarmRecords => ({
+    ...empty,
+    flocks: [flock, broilers],
+    egg_logs: [{ ...eggs('2026-01-02', 310), broken: 10 }, eggs('2025-12-01', 900)],
+    feed_purchases: [purchase('p1', 1000)],
+    feed_usage: [use('2026-01-02', 100), use('2026-01-02', 400, 'Layers', 'b')],
+    expenses: [
+      expense({ source_table: 'feed_purchase', source_id: 'p1', amount_kobo: 50_000_00 }),
+      expense({ category: 'Labour', amount_kobo: 10_000_00 }),
+      expense({ category: 'Birds', source_table: 'flock', source_id: 'a', flock_id: 'a', amount_kobo: 500_000_00 }),
+      expense({ category: 'Vet', flock_id: 'b', amount_kobo: 9_000_00 }),
+    ],
+    sales: [sale({ quantity: 8, amount_kobo: 40_000_00 }), sale({ category: 'birds', quantity: 5, amount_kobo: 99_000_00 })],
+  });
+  it('charges feed eaten by laying flocks and running costs, not bird purchases or non-layers', () => {
+    const result = crateEconomics(records(), '2026-01-01', '2026-01-31', 30);
+    // 300 sellable eggs = 10 crates. Feed: 100 kg at ₦50/kg = ₦5,000. Labour ₦10,000.
+    expect(result).toEqual({
+      cratesLaid: 10, costKobo: 15_000_00, costPerCrateKobo: 1_500_00,
+      cratesSold: 8, pricePerCrateKobo: 5_000_00, marginPerCrateKobo: 3_500_00,
+    });
+  });
+  it('returns nulls when nothing was laid or sold', () => {
+    const result = crateEconomics(records(), '2026-02-01', '2026-02-28', 30);
+    expect(result).toMatchObject({ cratesLaid: 0, costPerCrateKobo: null, pricePerCrateKobo: null, marginPerCrateKobo: null });
   });
 });

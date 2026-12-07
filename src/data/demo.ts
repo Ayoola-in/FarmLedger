@@ -80,6 +80,7 @@ export function buildDemoRecords(farmId: string, now: Date): FarmRecords {
   records.customers = customers;
 
   let alive = layers.quantity;
+  let unsold = 0;
   for (let d = 90; d >= 0; d--) {
     const date = addDays(end, -d);
     // Rising to a mature peak, with a recent dip for the alerts to catch.
@@ -88,11 +89,18 @@ export function buildDemoRecords(farmId: string, now: Date): FarmRecords {
     const collected = Math.round(alive * peak * dip * (0.97 + random() * 0.06));
     const skipToday = d === 0;
     if (!skipToday) {
-      records.egg_logs.push({ ...base(), date, flock_id: layers.id, collected, broken: between(2, 11), dirty: between(4, 16) });
+      const broken = between(2, 11);
+      records.egg_logs.push({ ...base(), date, flock_id: layers.id, collected, broken, dirty: between(4, 16) });
+      unsold += collected - broken;
     }
     records.feed_usage.push({ ...base(), date, flock_id: layers.id, feed_type: 'Layers Mash', quantity_kg: Math.round(alive * 0.115) });
     if (d <= 29) records.feed_usage.push({ ...base(), date, flock_id: pullets.id, feed_type: 'Grower Mash', quantity_kg: Math.round(pullets.quantity * 0.085) });
-    if (random() < 0.12) {
+    // A few days of raised losses alongside the laying dip, as an illness would bring.
+    if (d <= 1) {
+      const lost = d === 1 ? 6 : 5;
+      alive -= lost;
+      records.mortality_logs.push({ ...base(), date, flock_id: layers.id, quantity: lost, cause: 'Unknown' });
+    } else if (random() < 0.12) {
       const lost = between(1, 2);
       alive -= lost;
       records.mortality_logs.push({ ...base(), date, flock_id: layers.id, quantity: lost, cause: random() < 0.5 ? 'Heat stress' : 'Unknown' });
@@ -100,7 +108,9 @@ export function buildDemoRecords(farmId: string, now: Date): FarmRecords {
 
     // Egg sales about three times a week, with occasional credit.
     if (d % 2 === 0 && d > 0) {
-      const crates = between(40, 65);
+      // Sell most of what's in store, keeping a few crates back.
+      const crates = Math.max(1, Math.floor(unsold / 30) - between(2, 6));
+      unsold -= crates * 30;
       const customer = customers[between(0, customers.length - 1)]!;
       const amount = crates * 4800 * 100;
       const sale = { ...base(), date, category: 'eggs' as const, description: `${crates} crates`, quantity: crates, amount_kobo: amount, customer_id: customer.id, flock_id: layers.id };

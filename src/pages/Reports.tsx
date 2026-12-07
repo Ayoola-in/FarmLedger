@@ -2,7 +2,7 @@ import { DownloadSimple, Printer } from '@phosphor-icons/react';
 import { useMemo, useState } from 'react';
 import { addDays, daysBetween, formatDay, startOfMonth } from '../domain/dates';
 import { toCsv } from '../domain/exports';
-import { birdsAlive, flockPnl, profitAndLoss, type ProfitAndLoss } from '../domain/metrics';
+import { birdsAlive, crateEconomics, flockPnl, profitAndLoss, type ProfitAndLoss } from '../domain/metrics';
 import { formatMoney, formatMoneyShort } from '../domain/money';
 import { BarChart, RankedBars } from '../ui/charts';
 import { useFarm } from '../ui/farm';
@@ -56,6 +56,8 @@ export default function Reports() {
   const pnl = useMemo(() => profitAndLoss(records, from, to), [records, from, to]);
   const previous = useMemo<ProfitAndLoss>(() => profitAndLoss(records, addDays(from, -span - 1), addDays(from, -1)), [records, from, span]);
 
+  const crates = useMemo(() => crateEconomics(records, from, to, workspace.farm.crate_size), [records, from, to, workspace.farm.crate_size]);
+
   const months = useMemo(() => {
     // A short range still shows a few months of context.
     const list = monthsIn(span < 90 ? addDays(to, -150) : from, to);
@@ -86,6 +88,8 @@ export default function Reports() {
   };
 
   const money = (kobo: number) => formatMoney(kobo);
+  /** Per-crate figures to the nearest naira: kobo there is noise. */
+  const naira = (kobo: number) => formatMoney(Math.round(kobo / 100) * 100);
   const revenueItems = Object.entries(pnl.revenueByCategory).map(([label, value]) => ({ label: label[0]?.toUpperCase() + label.slice(1), value }));
   const expenseItems = Object.entries(pnl.expensesByCategory).map(([label, value]) => ({ label, value }));
 
@@ -154,6 +158,23 @@ export default function Reports() {
         <section className="card card-pad stack">
           <h2>Where the money went</h2>
           <RankedBars items={expenseItems} format={money} />
+        </section>
+      )}
+
+      {crates.cratesLaid > 0 && (
+        <section className="card card-pad stack" aria-labelledby="crate-economics">
+          <h2 id="crate-economics">What a crate costs you</h2>
+          <div className="grid-tiles">
+            <Tile label="Cost to produce a crate" value={crates.costPerCrateKobo === null ? '–' : naira(crates.costPerCrateKobo)} note={`${Math.round(crates.cratesLaid).toLocaleString()} crates laid`} />
+            <Tile label="Average selling price" value={crates.pricePerCrateKobo === null ? '–' : naira(crates.pricePerCrateKobo)} note={crates.cratesSold > 0 ? `${crates.cratesSold.toLocaleString()} crates sold` : 'No egg sales in this period'} />
+            <Tile
+              label={crates.marginPerCrateKobo !== null && crates.marginPerCrateKobo < 0 ? 'Loss on each crate' : 'Profit on each crate'}
+              value={crates.marginPerCrateKobo === null ? '–' : naira(crates.marginPerCrateKobo)}
+              tone={crates.marginPerCrateKobo !== null && crates.marginPerCrateKobo < 0 ? 'neg' : undefined}
+              note={crates.costPerCrateKobo === null ? undefined : `Sell above ${naira(crates.costPerCrateKobo)} to cover costs`}
+            />
+          </div>
+          <p className="small muted">Cost counts feed eaten by laying flocks at the average price paid, plus running costs such as labour, power and medicine. Buying birds and flocks that don’t lay are left out.</p>
         </section>
       )}
 

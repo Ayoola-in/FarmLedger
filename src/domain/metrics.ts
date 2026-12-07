@@ -216,3 +216,121 @@ export function eggsCrates(eggs: number, crateSize: number): { crates: number; l
   const size = Math.max(1, crateSize);
   return { crates: Math.floor(eggs / size), loose: eggs % size };
 }
+
+export interface EggStore {
+  /** Eggs collected, less broken ones and those sold. Dirty eggs are still sellable, so they count. */
+  eggs: number;
+  /** Age in days of the oldest eggs still in store, selling oldest first. Null when the store is empty. */
+  oldestDays: number | null;
+  /** Eggs sold beyond what was logged: a sign of missed egg logs. */
+  unlogged: number;
+}
+
+/**
+ * Eggs on hand. Sales are in crates, so they are converted to eggs at the
+ * farm's crate size, and they use up the oldest eggs first.
+ */
+export function eggStore(records: Pick<FarmRecords, 'egg_logs' | 'sales'>, crateSize: number, on: Day): EggStore {
+  const size = Math.max(1, crateSize);
+  const batches = alive(records.egg_logs)
+    .filter((l) => l.date <= on)
+    .map((l) => ({ date: l.date, eggs: Math.max(0, l.collected - l.broken) }))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  let sold = Math.round(sum(alive(records.sales).filter((s) => s.category === 'eggs' && s.date <= on), (s) => s.quantity) * size);
+  let eggs = 0;
+  let oldest: Day | null = null;
+  for (const batch of batches) {
+    const used = Math.min(sold, batch.eggs);
+    sold -= used;
+    const left = batch.eggs - used;
+    if (left > 0) {
+      eggs += left;
+      oldest ??= batch.date;
+    }
+  }
+  return { eggs, oldestDays: oldest === null ? null : daysBetween(oldest, on), unlogged: sold };
+}
+
+export interface MortalitySpike {
+  /** Deaths over the last three days, today included. */
+  recent: number;
+  /** Deaths a normal three days would bring, from the four weeks before. */
+  usual: number;
+  /** Birds alive at the start of the three days. */
+  birds: number;
+}
+
+/**
+ * Deaths well above a flock's own normal rate: the first sign of disease or
+ * heat stress. Needs at least 3 deaths, more than three times the usual
+ * number, and more than 0.3% of the flock, so one unlucky day doesn't alarm.
+ */
+export function mortalitySpike(
+  flock: Flock,
+  records: Pick<FarmRecords, 'mortality_logs' | 'sales'>,
+  on: Day,
+): MortalitySpike | null {
+  const deaths = alive(records.mortality_logs).filter((m) => m.flock_id === flock.id);
+  const start = addDays(on, -2);
+  const recent = sum(deaths.filter((m) => inRange(m.date, start, on)), (m) => m.quantity);
+  if (recent < 3) return null;
+  // Only the days the flock was on the farm count towards its normal rate.
+  const baselineFrom = [addDays(start, -28), flock.acquired_on].sort()[1] as Day;
+  const baselineDays = Math.max(0, daysBetween(baselineFrom, start));
+  const before = sum(deaths.filter((m) => m.date >= baselineFrom && m.date < start), (m) => m.quantity);
+  const usual = baselineDays > 0 ? (before / baselineDays) * 3 : 0;
+  const birds = birdsAlive(flock, deaths.filter((m) => m.date < start), alive(records.sales).filter((s) => s.date < start));
+  if (recent <= usual * 3 || recent <= birds * 0.003) return null;
+  return { recent, usual, birds };
+}
+
+export interface CrateEconomics {
+  /** Sellable crates laid in the period (collected less broken). */
+  cratesLaid: number;
+  /** Feed eaten by laying flocks plus running costs, excluding the cost of buying birds. */
+  costKobo: number;
+  costPerCrateKobo: number | null;
+  cratesSold: number;
+  pricePerCrateKobo: number | null;
+  marginPerCrateKobo: number | null;
+}
+
+/**
+ * What a crate of eggs costs to produce and what it sells for. Flocks that
+ * never laid (broilers, young pullets) are left out, with their feed and costs,
+ * so they don't make eggs look dearer. Feed counts what was eaten, at the
+ * average price paid, rather than what happened to be bought in the period.
+ */
+export function crateEconomics(records: FarmRecords, from: Day, to: Day, crateSize: number): CrateEconomics {
+  const size = Math.max(1, crateSize);
+  const logs = alive(records.egg_logs);
+  const layers = new Set(logs.map((l) => l.flock_id));
+  const eggs = sum(logs.filter((l) => inRange(l.date, from, to)), (l) => Math.max(0, l.collected - l.broken));
+  const prices = feedCostPerKg(records.feed_purchases, records.expenses);
+  const feedKobo = sum(
+    alive(records.feed_usage).filter((u) => layers.has(u.flock_id) && inRange(u.date, from, to)),
+    (u) => u.quantity_kg * (prices.get(u.feed_type) ?? 0),
+  );
+  const otherKobo = sum(
+    alive(records.expenses).filter((e) =>
+      inRange(e.date, from, to)
+      && e.source_table !== 'feed_purchase'
+      && e.source_table !== 'flock'
+      && (e.flock_id === null || layers.has(e.flock_id))),
+    (e) => e.amount_kobo,
+  );
+  const eggSales = alive(records.sales).filter((s) => s.category === 'eggs' && inRange(s.date, from, to));
+  const cratesSold = sum(eggSales, (s) => s.quantity);
+  const cratesLaid = eggs / size;
+  const costKobo = Math.round(feedKobo + otherKobo);
+  const costPerCrateKobo = cratesLaid > 0 ? Math.round(costKobo / cratesLaid) : null;
+  const pricePerCrateKobo = cratesSold > 0 ? Math.round(sum(eggSales, (s) => s.amount_kobo) / cratesSold) : null;
+  return {
+    cratesLaid,
+    costKobo,
+    costPerCrateKobo,
+    cratesSold,
+    pricePerCrateKobo,
+    marginPerCrateKobo: costPerCrateKobo !== null && pricePerCrateKobo !== null ? pricePerCrateKobo - costPerCrateKobo : null,
+  };
+}
