@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const PAGES = ['/app', '/app/flocks', '/app/eggs', '/app/feed', '/app/health', '/app/finance', '/app/reports', '/app/settings'];
+const PAGES = ['/app', '/app/flocks', '/app/eggs', '/app/feed', '/app/health', '/app/finance', '/app/reports', '/app/assistant', '/app/settings'];
 
 function watchErrors(page: Page): string[] {
   const errors: string[] = [];
@@ -453,4 +453,54 @@ test('screenshots for review', async ({ page }, info) => {
   await page.getByRole('button', { name: 'Log eggs' }).click();
   await page.waitForTimeout(300);
   await page.screenshot({ path: `e2e-shots/${info.project.name}-dark-form.png` });
+});
+
+test('assistant: connect an AI with a key, type what happened, and save the records it proposes', async ({ page }) => {
+  const errors = watchErrors(page);
+  // OpenAI is mocked; requests still pass the production CSP first.
+  await page.route('https://api.openai.com/v1/models', (route) =>
+    route.fulfill({ json: { data: [{ id: 'gpt-test', created: 2 }, { id: 'whisper-1', created: 1 }] } }));
+  await page.route('https://api.openai.com/v1/chat/completions', async (route) => {
+    const body = route.request().postDataJSON() as { messages: { role: string; content: string }[] };
+    expect(route.request().headers().authorization).toBe('Bearer sk-test-1234');
+    const flock = /Active flocks:\n- ([^:]+):/.exec(body.messages[0]!.content)?.[1];
+    const answered = body.messages.some((m) => m.role === 'tool');
+    await route.fulfill({
+      json: { choices: [{ message: answered ? { role: 'assistant', content: 'Great, noted.' } : {
+        role: 'assistant', content: 'Here is what I got.',
+        tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'record_entries', arguments: JSON.stringify({ entries: [
+          { type: 'eggs', flock, eggs_collected: 123, eggs_broken: 3 },
+          { type: 'deaths', flock, birds: 1, cause: 'Heat' },
+        ] }) } }],
+      } }] },
+    });
+  });
+
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Try the demo farm' }).click();
+  await page.waitForURL('**/app');
+  await page.goto('/app/assistant');
+
+  await page.getByRole('radio', { name: 'ChatGPT' }).click();
+  await expect(page.getByRole('link', { name: 'Get your ChatGPT API key' })).toHaveAttribute('href', 'https://platform.openai.com/api-keys');
+  await page.getByLabel('ChatGPT API key').fill('sk-test-1234');
+  await page.getByRole('button', { name: 'Connect' }).click();
+  await expect(page.getByText('ChatGPT · gpt-test')).toBeVisible();
+
+  await page.getByLabel('Message').fill('123 eggs today, 3 broken, one bird died from heat');
+  await page.getByLabel('Message').press('Enter');
+  await expect(page.getByText('Here is what I got.')).toBeVisible();
+  await expect(page.getByText('123 eggs collected (3 broken)')).toBeVisible();
+  await expect(page.getByText('1 bird died · Heat')).toBeVisible();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('.proposal-head', { hasText: 'Saved' })).toBeVisible();
+
+  // The decision reaches the AI with the next message.
+  await page.getByLabel('Message').fill('thanks');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByText('Great, noted.')).toBeVisible();
+
+  await page.goto('/app/eggs');
+  await expect(page.getByText('123', { exact: true }).first()).toBeVisible();
+  expect(errors).toEqual([]);
 });

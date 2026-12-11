@@ -1,10 +1,10 @@
 import {
   ArrowsClockwise, Bird, ChartLineUp, CheckCircle, CloudSlash, CurrencyCircleDollar, Egg, FirstAidKit, Gear, Grains, House,
-  List, Plus, HeartBreak, Question, WarningCircle,
+  List, Plus, HeartBreak, Question, Sparkle, WarningCircle,
 } from '@phosphor-icons/react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useState, useSyncExternalStore, type ReactNode } from 'react';
-import { Link, NavLink, useLocation } from 'react-router-dom';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { db } from '../data/db';
 import { useSession } from '../data/session';
 import { syncStatus } from '../data/syncController';
@@ -21,6 +21,7 @@ const NAV = [
   { to: '/app/health', label: 'Health', icon: FirstAidKit },
   { to: '/app/finance', label: 'Finance', icon: CurrencyCircleDollar, managers: true },
   { to: '/app/reports', label: 'Reports', icon: ChartLineUp, managers: true },
+  { to: '/app/assistant', label: 'Assistant', icon: Sparkle },
   { to: '/app/settings', label: 'Settings', icon: Gear },
 ];
 
@@ -55,6 +56,7 @@ export function SyncPill() {
 
 function QuickLogSheet({ onClose }: { onClose: () => void }) {
   const forms = useForms();
+  const navigate = useNavigate();
   const { canManage } = useFarm();
   const go = (fn: () => void) => () => { onClose(); fn(); };
   return (
@@ -68,6 +70,7 @@ function QuickLogSheet({ onClose }: { onClose: () => void }) {
           {canManage && <QuickButton icon={<CurrencyCircleDollar size={26} />} label="Sale" onClick={go(() => forms.open({ type: 'sale' }))} />}
           {canManage && <QuickButton icon={<List size={26} />} label="Expense" onClick={go(() => forms.open({ type: 'expense' }))} />}
         </div>
+        <button type="button" className="btn btn-block" onClick={go(() => navigate('/app/assistant'))}><Sparkle size={18} />Or just type it to the assistant</button>
       </div>
     </Sheet>
   );

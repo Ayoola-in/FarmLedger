@@ -44,7 +44,7 @@ export default defineConfig({
   build: { sourcemap: true, chunkSizeWarningLimit: 700 },
   test: {
     environment: 'node',
-    include: ['src/**/*.test.{ts,tsx}', 'tests/**/*.test.ts'],
+    include: ['src/**/*.test.{ts,tsx}', 'tests/**/*.test.ts', 'supabase/functions/**/*.test.ts'],
     testTimeout: 30_000,
     hookTimeout: 60_000,
   },

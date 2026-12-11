@@ -12,6 +12,7 @@ Poultry farm records and accounts for owners and their teams. Log eggs, feed, de
 - **Finance:** sales, expenses, customers, credit balances and WhatsApp receipts
 - **Reports:** profit and loss, period comparison, cost to produce a crate against its selling price, flock performance, CSV and print to PDF
 - **Team:** owner, manager and worker roles through single-use invite links. Workers never receive financial data.
+- **WhatsApp logging:** link a phone once, then send *log* and answer a few questions to record each flock's eggs, deaths and feed. The farmer always messages first, so every reply is free.
 - **Works offline:** installable PWA. Every screen works without signal, and changes sync when back online.
 
 ## Run it locally
@@ -34,6 +35,33 @@ With no Supabase settings, the app runs in local-only mode: one device, no accou
    - `https://YOUR-DOMAIN/onboarding`
    - `https://YOUR-DOMAIN/auth/reset`
 5. Under **Authentication > SMTP Settings**, add an email provider. Supabase's built-in sender is heavily rate limited and not meant for real users.
+
+## WhatsApp logging (optional)
+
+The farmer always sends the first message (the link code, then *log* each day), so every reply falls in WhatsApp's free customer-service window. There is no subscription; FarmLedger never starts a conversation.
+
+1. Apply the second migration with the first: `supabase db push` runs both.
+2. In [Meta for Developers](https://developers.facebook.com/), create a **Business** app and add **WhatsApp**. Add a phone number that isn't already on the WhatsApp or WhatsApp Business app, and complete business verification.
+3. Create a **System User** in Business Settings, give it the app with `whatsapp_business_messaging`, and generate a permanent token.
+4. Deploy the webhook and give it its secrets:
+   ```bash
+   supabase functions deploy whatsapp --no-verify-jwt
+   supabase secrets set WHATSAPP_VERIFY_TOKEN=<any long random string>      WHATSAPP_APP_SECRET=<App settings > Basic > App secret>      WHATSAPP_ACCESS_TOKEN=<system user token>      WHATSAPP_PHONE_NUMBER_ID=<WhatsApp > API setup > Phone number ID>
+   ```
+   `--no-verify-jwt` is needed because Meta can't sign in to Supabase. The function checks Meta's signature on every delivery instead.
+5. In the app's **WhatsApp > Configuration**, set the callback URL to `https://<project-ref>.supabase.co/functions/v1/whatsapp`, enter the same verify token, and subscribe to **messages**.
+6. Set `VITE_WHATSAPP_NUMBER` (digits with country code) in `.env.local` and in Vercel, then redeploy. **Connect WhatsApp** appears in Settings.
+
+Records saved over WhatsApp go through the same database rules as the app and carry the person's name. The conversation logic is in `supabase/functions/_shared` and is unit tested.
+
+## AI assistant
+
+**Assistant** in the menu lets anyone on the farm type what happened ("230 eggs today, 2 birds died in Pen B, used 3 bags of layers mash") and get the matching records filled in. Each person picks Claude, ChatGPT or Gemini, taps the button that opens that company's API key page, pastes their key and chooses a model from the ones their account offers.
+
+- Nothing is saved until the farmer taps **Save** on the summary card. Entries are checked against the farm's records first (flock names, birds alive, egg counts, future dates), and are saved through the same code as the forms, so linked costs, sync and the worker rules all apply.
+- Workers can record eggs, deaths, feed and treatments. Only owners and managers can record sales, expenses and costs.
+- The key stays on the device (in `localStorage`) and goes only to the chosen provider, straight from the browser. FarmLedger's server never sees it. It is removed on sign-out, and use is billed to the farmer's own account with that provider.
+- The code is in `src/ai/` (`entries.ts`: what may be recorded and how it is checked; `providers.ts`: Claude through `@anthropic-ai/sdk`, OpenAI and Gemini over their REST APIs) and `src/pages/Assistant.tsx`. The CSP in `vercel.json` allows those three API hosts.
 
 ## Deploy
 
