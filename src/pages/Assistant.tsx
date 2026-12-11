@@ -8,6 +8,7 @@ import { loadAiSettings, saveAiSettings, type AiSettings } from '../ai/settings'
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useFarm } from '../ui/farm';
 import { Field, PageHead, useToast } from '../ui/kit';
+import { RichText } from '../ui/RichText';
 
 type Item =
   | { id: number; role: 'user' | 'assistant' | 'note' | 'lookup'; text: string }
@@ -285,7 +286,7 @@ export default function Assistant() {
             if (item.role === 'lookup') return <p key={item.id} className="chat-lookup"><MagnifyingGlass size={14} />{item.text}</p>;
             return (
               <div key={item.id} className={`bubble bubble-${item.role}`}>
-                {item.text}
+                {item.role === 'assistant' ? <RichText text={item.text} /> : item.text}
                 {item.role === 'error' && item.link && <a className="bubble-link" href={item.link.href} target="_blank" rel="noreferrer"><ArrowSquareOut size={15} />{item.link.label}</a>}
               </div>
             );

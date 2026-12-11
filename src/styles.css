@@ -520,3 +520,9 @@ details.table-view summary { cursor: pointer; color: var(--ink-2); min-height: 3
   .main:has(> .assistant) { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 }
 @media print { .ask-fab, .ask-card { display: none; } }
+
+.bubble-assistant { white-space: normal; }
+.bubble-assistant p { margin: 0; }
+.bubble-assistant p + p, .bubble-assistant p + ul, .bubble-assistant p + ol, .bubble-assistant ul + p, .bubble-assistant ol + p { margin-top: 8px; }
+.bubble-assistant ul, .bubble-assistant ol { margin: 0; padding-left: 20px; display: grid; gap: 3px; }
+.bubble-assistant code { font-size: 0.9em; padding: 1px 5px; border-radius: 5px; background: var(--surface); }

@@ -606,6 +606,9 @@ test('stuck phone storage: a save that hangs is kept, the app reloads and finish
   await page.getByRole('button', { name: 'Try the demo farm' }).click();
   await page.waitForURL('**/app');
   await page.goto('/app/eggs');
+  // The app checks storage once the page has loaded; break storage only after that.
+  await page.waitForLoadState('load');
+  await expect(page.getByRole('button', { name: 'Log eggs' }).first()).toBeVisible();
   await page.evaluate(() => { (window as unknown as { __storageStuck: boolean }).__storageStuck = true; });
   await page.getByRole('button', { name: 'Log eggs' }).first().click();
   const dialog = page.getByRole('dialog');
@@ -643,4 +646,41 @@ test('stuck phone storage: the assistant’s Save is kept and finished after the
   await expect(page.getByText('Finished saving your entry')).toBeVisible({ timeout: 20_000 });
   await page.goto('/app/feed');
   await expect(page.getByText('77 kg').first()).toBeVisible();
+});
+
+test('Today shows deaths today and for the last 7 days', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Try the demo farm' }).click();
+  await page.waitForURL('**/app');
+  const tile = page.locator('.tile', { hasText: 'Deaths today' });
+  await expect(tile).toBeVisible();
+  const before = Number((await tile.locator('.tile-value').textContent())?.replace(/,/g, ''));
+  await page.getByRole('button', { name: 'Deaths', exact: true }).first().click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Number of birds').fill('3');
+  await dialog.getByRole('button', { name: /^Save/ }).click();
+  await expect(tile.locator('.tile-value')).toHaveText(String(before + 3));
+  await expect(tile).toContainText(/Last 7 days: [\d,]+ \(\d+\.\d%\)/);
+});
+
+test('assistant replies show bold and lists instead of ** and <b> symbols', async ({ page }) => {
+  await page.route('https://api.openai.com/v1/models', (route) => route.fulfill({ json: { data: [{ id: 'gpt-test', created: 1 }] } }));
+  await page.route('https://api.openai.com/v1/chat/completions', (route) => route.fulfill({ json: { choices: [{ message: {
+    role: 'assistant', content: '### This week\n**Profit:** ₦45,000\n- <b>Eggs:</b> 1,610\n- Deaths: *2*',
+  } }] } }));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Try the demo farm' }).click();
+  await page.waitForURL('**/app');
+  await page.goto('/app/assistant');
+  await page.getByRole('radio', { name: 'ChatGPT' }).click();
+  await page.getByLabel('ChatGPT API key').fill('sk-test');
+  await page.getByRole('button', { name: 'Connect' }).click();
+  await page.getByLabel('Message').fill('how was the week?');
+  await page.getByLabel('Message').press('Enter');
+  const reply = page.locator('.bubble-assistant').last();
+  await expect(reply.locator('strong', { hasText: 'Profit:' })).toBeVisible();
+  await expect(reply.locator('li')).toHaveText(['Eggs: 1,610', 'Deaths: 2']);
+  await expect(reply).not.toContainText('**');
+  await expect(reply).not.toContainText('<b>');
+  await expect(reply).not.toContainText('###');
 });
