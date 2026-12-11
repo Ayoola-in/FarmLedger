@@ -9,19 +9,20 @@ import { db } from '../data/db';
 import { useSession } from '../data/session';
 import { syncStatus } from '../data/syncController';
 import { useFarm } from './farm';
+import { AskFab } from './AskAi';
 import { useForms } from './forms';
 import { Sheet } from './kit';
 import { useTour } from './Tour';
 
 const NAV = [
   { to: '/app', label: 'Today', icon: House, end: true },
+  { to: '/app/assistant', label: 'Assistant', icon: Sparkle },
   { to: '/app/flocks', label: 'Flocks', icon: Bird },
   { to: '/app/eggs', label: 'Eggs', icon: Egg },
   { to: '/app/feed', label: 'Feed', icon: Grains },
   { to: '/app/health', label: 'Health', icon: FirstAidKit },
   { to: '/app/finance', label: 'Finance', icon: CurrencyCircleDollar, managers: true },
   { to: '/app/reports', label: 'Reports', icon: ChartLineUp, managers: true },
-  { to: '/app/assistant', label: 'Assistant', icon: Sparkle },
   { to: '/app/settings', label: 'Settings', icon: Gear },
 ];
 
@@ -126,6 +127,7 @@ export function Shell({ children }: { children: ReactNode }) {
           ))}
         </ul>
         <div className="sidebar-foot">
+          <Link to="/app/assistant" className="btn btn-ask"><Sparkle size={18} weight="fill" />Ask the assistant</Link>
           <button type="button" className="btn btn-primary" data-tour="quick-log" onClick={() => setQuickOpen(true)}><Plus size={18} weight="bold" />Quick log</button>
           <SyncPill />
           <button type="button" className="btn btn-ghost btn-sm tour-link" onClick={tour.start}><Question size={17} />Take the tour</button>
@@ -175,6 +177,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </button>
       </nav>
 
+      <AskFab />
       {quickOpen && <QuickLogSheet onClose={() => setQuickOpen(false)} />}
       {moreOpen && <MoreSheet items={inMore} onClose={() => setMoreOpen(false)} />}
     </div>
