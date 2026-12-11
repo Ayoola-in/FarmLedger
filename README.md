@@ -54,6 +54,15 @@ The farmer always sends the first message (the link code, then *log* each day), 
 
 Records saved over WhatsApp go through the same database rules as the app and carry the person's name. The conversation logic is in `supabase/functions/_shared` and is unit tested.
 
+## AI assistant
+
+**Assistant** in the menu lets anyone on the farm type what happened ("230 eggs today, 2 birds died in Pen B, used 3 bags of layers mash") and get the matching records filled in. Each person picks Claude, ChatGPT or Gemini, taps the button that opens that company's API key page, pastes their key and chooses a model from the ones their account offers.
+
+- Nothing is saved until the farmer taps **Save** on the summary card. Entries are checked against the farm's records first (flock names, birds alive, egg counts, future dates), and are saved through the same code as the forms, so linked costs, sync and the worker rules all apply.
+- Workers can record eggs, deaths, feed and treatments. Only owners and managers can record sales, expenses and costs.
+- The key stays on the device (in `localStorage`) and goes only to the chosen provider, straight from the browser. FarmLedger's server never sees it. It is removed on sign-out, and use is billed to the farmer's own account with that provider.
+- The code is in `src/ai/` (`entries.ts`: what may be recorded and how it is checked; `providers.ts`: Claude through `@anthropic-ai/sdk`, OpenAI and Gemini over their REST APIs) and `src/pages/Assistant.tsx`. The CSP in `vercel.json` allows those three API hosts.
+
 ## Deploy
 
 The app is a static site, and `vercel.json` sets up routing and security headers.

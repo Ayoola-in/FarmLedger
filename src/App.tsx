@@ -25,6 +25,7 @@ const screens = {
 const Today = lazy(screens.today);
 const Flocks = lazy(screens.flocks);
 const FlockDetail = lazy(() => import('./pages/FlockDetail'));
+const Assistant = lazy(() => import('./pages/Assistant'));
 const Eggs = lazy(screens.eggs);
 const Feed = lazy(screens.feed);
 const Health = lazy(screens.health);
@@ -132,6 +133,7 @@ export function App() {
                   <Route path="health" element={<Health />} />
                   <Route path="finance" element={<ManagersOnly><Finance /></ManagersOnly>} />
                   <Route path="reports" element={<ManagersOnly><Reports /></ManagersOnly>} />
+                  <Route path="assistant" element={<Assistant />} />
                   <Route path="settings" element={<Settings />} />
                 </Route>
                 <Route path="*" element={<Navigate to="/" replace />} />

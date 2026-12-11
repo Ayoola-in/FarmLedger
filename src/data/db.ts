@@ -45,6 +45,8 @@ export const metaSet = (key: string, value: unknown, store: FarmDb = db): Promis
   store.meta.put({ key, value });
 
 export async function wipeLocalData(store: FarmDb = db): Promise<void> {
+  // The AI key belongs to whoever was signed in, so it goes with their records.
+  if (typeof localStorage !== 'undefined') localStorage.removeItem('farmledger.ai');
   await store.transaction('rw', store.tables, async () => {
     await Promise.all(store.tables.map((t) => t.clear()));
   });
