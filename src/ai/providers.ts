@@ -11,6 +11,8 @@ export interface ProviderInfo {
   company: string;
   /** Where the farmer creates a key. */
   keyUrl: string;
+  /** Where the farmer adds credit or checks their limits. */
+  billingUrl: string;
   keyPlaceholder: string;
   /** Shown until the farmer's own model list loads. */
   models: string[];
@@ -21,6 +23,7 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     label: 'Claude',
     company: 'Anthropic',
     keyUrl: 'https://platform.claude.com/settings/keys',
+    billingUrl: 'https://platform.claude.com/settings/billing',
     keyPlaceholder: 'sk-ant-…',
     models: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'],
   },
@@ -28,6 +31,7 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     label: 'ChatGPT',
     company: 'OpenAI',
     keyUrl: 'https://platform.openai.com/api-keys',
+    billingUrl: 'https://platform.openai.com/settings/organization/billing/overview',
     keyPlaceholder: 'sk-…',
     models: ['gpt-5.6-sol'],
   },
@@ -35,6 +39,7 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     label: 'Gemini',
     company: 'Google',
     keyUrl: 'https://aistudio.google.com/apikey',
+    billingUrl: 'https://aistudio.google.com/usage',
     keyPlaceholder: 'AIza…',
     models: ['gemini-3.8-flash', 'gemini-3.5-flash-lite'],
   },
@@ -51,7 +56,11 @@ export interface ChatSession {
   send(input: { text?: string; results?: ToolResult[] }, system: string): Promise<Reply>;
 }
 
-export type AiErrorKind = 'auth' | 'rate' | 'network' | 'model' | 'declined' | 'other';
+/** credit: no credit or quota left. rate: too many requests or the model is busy. */
+export type AiErrorKind = 'auth' | 'credit' | 'rate' | 'network' | 'model' | 'declined' | 'other';
+
+/** Failures another model of the same provider may not have. */
+export const FALLBACK_KINDS: ReadonlySet<AiErrorKind> = new Set(['credit', 'rate', 'model']);
 
 export class AiError extends Error {
   constructor(readonly kind: AiErrorKind, message: string) {
@@ -61,7 +70,8 @@ export class AiError extends Error {
 
 const MESSAGES: Record<Exclude<AiErrorKind, 'other' | 'declined'>, string> = {
   auth: 'Your API key was not accepted. Check it, or create a new one.',
-  rate: 'The AI is busy or your account has run out of credit. Wait a moment, or check your plan with the provider.',
+  credit: 'Your account has no credit or free quota left for this model.',
+  rate: 'The AI is busy or getting too many requests. Wait a moment and try again.',
   network: 'Couldn’t reach the AI. Check your internet connection.',
   model: 'That model isn’t available on your account. Choose another one.',
 };
@@ -69,8 +79,17 @@ const MESSAGES: Record<Exclude<AiErrorKind, 'other' | 'declined'>, string> = {
 const errorFor = (kind: AiErrorKind, detail?: string) =>
   new AiError(kind, kind === 'other' || kind === 'declined' ? detail || 'Something went wrong with the AI.' : MESSAGES[kind]);
 
-const kindForStatus = (status: number): AiErrorKind =>
-  status === 401 || status === 403 ? 'auth' : status === 429 || status === 402 ? 'rate' : status === 404 ? 'model' : 'other';
+/** Works out why a request failed from the status and the provider's error body. */
+export function kindFor(status: number, detail = '', code = ''): AiErrorKind {
+  const text = `${code} ${detail}`;
+  if (/API key not valid|invalid api key|invalid x-api-key|API_KEY_INVALID|incorrect api key/i.test(text)) return 'auth';
+  if (status === 402 || /insufficient_quota|credit balance|billing|quota|RESOURCE_EXHAUSTED|out of credit/i.test(text)) return 'credit';
+  if (status === 401) return 'auth';
+  if (status === 404 || /model_not_found|does not have access to (the )?model|not found for API version|is not supported/i.test(text)) return 'model';
+  if (status === 403) return 'auth';
+  if (status === 429 || status === 529 || status === 503 || /overloaded/i.test(text)) return 'rate';
+  return 'other';
+}
 
 // ---------------------------------------------------------------- Claude
 
@@ -80,15 +99,15 @@ const CLAUDE_FALLBACK_MODELS = ['claude-fable-5-2', 'claude-fable-5-1', 'claude-
 const claudeClient = (key: string) => new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true });
 
 function claudeError(error: unknown): AiError {
-  if (error instanceof Anthropic.AuthenticationError || error instanceof Anthropic.PermissionDeniedError) return errorFor('auth');
-  if (error instanceof Anthropic.RateLimitError) return errorFor('rate');
+  if (error instanceof Anthropic.AuthenticationError) return errorFor('auth');
   if (error instanceof Anthropic.NotFoundError) return errorFor('model');
   if (error instanceof Anthropic.APIConnectionError) return errorFor('network');
-  if (error instanceof Anthropic.APIError) return errorFor(kindForStatus(error.status ?? 0), error.message);
+  // Covers rate limits, overload and "credit balance is too low" (a 400).
+  if (error instanceof Anthropic.APIError) return errorFor(kindFor(error.status ?? 0, error.message), error.message);
   return errorFor('other', error instanceof Error ? error.message : undefined);
 }
 
-function claudeSession(model: string, key: string, tool: ToolSpec): ChatSession {
+function claudeSession(model: string, key: string, tools: ToolSpec[]): ChatSession {
   const client = claudeClient(key);
   let history: BetaMessageParam[] = [];
   return {
@@ -104,7 +123,7 @@ function claudeSession(model: string, key: string, tool: ToolSpec): ChatSession 
           model,
           max_tokens: 16000,
           system,
-          tools: [{ name: tool.name, description: tool.description, input_schema: tool.parameters as { type: 'object' } }],
+          tools: tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters as { type: 'object' } })),
           messages,
           ...(CLAUDE_FALLBACK_MODELS.includes(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
         });
@@ -134,8 +153,11 @@ async function request<T>(url: string, init: RequestInit): Promise<T> {
   } catch {
     throw errorFor('network');
   }
-  const body = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
-  if (!res.ok) throw errorFor(kindForStatus(res.status), body.error?.message);
+  const body = (await res.json().catch(() => ({}))) as { error?: { message?: string; code?: string | number; status?: string } };
+  if (!res.ok) {
+    const code = `${body.error?.code ?? ''} ${body.error?.status ?? ''}`;
+    throw errorFor(kindFor(res.status, body.error?.message, code), body.error?.message);
+  }
   return body as T;
 }
 
@@ -157,7 +179,7 @@ interface OpenAiMessage {
   tool_call_id?: string;
 }
 
-function openAiSession(model: string, key: string, tool: ToolSpec): ChatSession {
+function openAiSession(model: string, key: string, tools: ToolSpec[]): ChatSession {
   let history: OpenAiMessage[] = [];
   return {
     async send({ text, results = [] }, system) {
@@ -174,7 +196,7 @@ function openAiSession(model: string, key: string, tool: ToolSpec): ChatSession 
           body: JSON.stringify({
             model,
             messages: [{ role: 'system', content: system }, ...messages],
-            tools: [{ type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.parameters } }],
+            tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } })),
           }),
         },
       );
@@ -204,7 +226,7 @@ interface GeminiContent { role: 'user' | 'model'; parts: GeminiPart[] }
 
 const GEMINI = 'https://generativelanguage.googleapis.com/v1beta';
 
-function geminiSession(model: string, key: string, tool: ToolSpec): ChatSession {
+function geminiSession(model: string, key: string, tools: ToolSpec[]): ChatSession {
   let history: GeminiContent[] = [];
   let counter = 0;
   return {
@@ -229,7 +251,7 @@ function geminiSession(model: string, key: string, tool: ToolSpec): ChatSession 
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: system }] },
           contents,
-          tools: [{ functionDeclarations: [{ name: tool.name, description: tool.description, parameters: tool.parameters }] }],
+          tools: [{ functionDeclarations: tools.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters })) }],
         }),
       });
       const content = data.candidates?.[0]?.content;
@@ -253,10 +275,10 @@ function geminiSession(model: string, key: string, tool: ToolSpec): ChatSession 
 
 // ---------------------------------------------------------------- entry points
 
-export function createSession(provider: ProviderId, model: string, key: string, tool: ToolSpec): ChatSession {
-  if (provider === 'anthropic') return claudeSession(model, key, tool);
-  if (provider === 'openai') return openAiSession(model, key, tool);
-  return geminiSession(model, key, tool);
+export function createSession(provider: ProviderId, model: string, key: string, tools: ToolSpec[]): ChatSession {
+  if (provider === 'anthropic') return claudeSession(model, key, tools);
+  if (provider === 'openai') return openAiSession(model, key, tools);
+  return geminiSession(model, key, tools);
 }
 
 const OPENAI_CHAT = /^(gpt-|o\d|chatgpt-|chat-)/;

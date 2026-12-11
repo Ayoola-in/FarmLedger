@@ -485,7 +485,7 @@ test('assistant: connect an AI with a key, type what happened, and save the reco
   await expect(page.getByRole('link', { name: 'Get your ChatGPT API key' })).toHaveAttribute('href', 'https://platform.openai.com/api-keys');
   await page.getByLabel('ChatGPT API key').fill('sk-test-1234');
   await page.getByRole('button', { name: 'Connect' }).click();
-  await expect(page.getByText('ChatGPT · gpt-test')).toBeVisible();
+  await expect(page.getByLabel('ChatGPT model')).toHaveValue('gpt-test');
 
   await page.getByLabel('Message').fill('123 eggs today, 3 broken, one bird died from heat');
   await page.getByLabel('Message').press('Enter');
@@ -503,4 +503,144 @@ test('assistant: connect an AI with a key, type what happened, and save the reco
   await page.goto('/app/eggs');
   await expect(page.getByText('123', { exact: true }).first()).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test('assistant: when a model has no quota left it switches to a free Gemini model and still answers', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.route('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000', (route) => route.fulfill({ json: { models: [
+    { name: 'models/gemini-3.9-pro', supportedGenerationMethods: ['generateContent'] },
+    { name: 'models/gemini-3.8-flash', supportedGenerationMethods: ['generateContent'] },
+    { name: 'models/gemini-3.5-flash-lite', supportedGenerationMethods: ['generateContent'] },
+  ] } }));
+  const asked: string[] = [];
+  await page.route(/generativelanguage\.googleapis\.com\/v1beta\/models\/[^/]+:generateContent/, async (route) => {
+    const model = /models\/([^/:]+):/.exec(route.request().url())![1]!;
+    asked.push(model);
+    if (model === 'gemini-3.9-pro') {
+      return route.fulfill({ status: 429, json: { error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'Quota exceeded for metric: generate_content_free_tier_requests, limit: 0' } } });
+    }
+    return route.fulfill({ json: { candidates: [{ content: { role: 'model', parts: [{ text: 'Hello from Flash.' }] } }] } });
+  });
+
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Try the demo farm' }).click();
+  await page.waitForURL('**/app');
+  await page.goto('/app/assistant');
+  await page.getByRole('radio', { name: 'Gemini' }).click();
+  await page.getByLabel('Gemini API key').fill('AIza-test');
+  await page.getByRole('button', { name: 'Connect' }).click();
+  const picker = page.getByLabel('Gemini model');
+  await expect(picker).toHaveValue('gemini-3.8-flash');
+  await expect(picker.locator('option', { hasText: 'Gemini 3.5 Flash-Lite · free' })).toHaveCount(1);
+  await picker.selectOption('gemini-3.9-pro');
+
+  await page.getByLabel('Message').fill('hello');
+  await page.getByLabel('Message').press('Enter');
+  await expect(page.getByText('Hello from Flash.')).toBeVisible();
+  await expect(page.getByText('Gemini 3.9 Pro: no credit or quota left. Switched to Gemini 3.8 Flash (free).')).toBeVisible();
+  await expect(picker).toHaveValue('gemini-3.8-flash');
+  expect(asked).toEqual(['gemini-3.9-pro', 'gemini-3.8-flash']);
+  expect(errors.filter((e) => !e.includes('429'))).toEqual([]);
+});
+
+test('assistant: ask from Today, it looks up the profit and answers from the farm’s figures', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.route('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000', (route) => route.fulfill({ json: { models: [
+    { name: 'models/gemini-3.8-flash', supportedGenerationMethods: ['generateContent'] },
+  ] } }));
+  let lookup = '';
+  await page.route(/:generateContent$/, async (route) => {
+    const body = route.request().postDataJSON() as { contents: { parts: { functionResponse?: { response: { result: string } } }[] }[] };
+    const answer = body.contents.at(-1)!.parts.find((p) => p.functionResponse)?.functionResponse?.response.result;
+    if (answer) {
+      lookup = answer;
+      const profit = /Profit: ([^\n.]+)/.exec(answer)?.[1];
+      return route.fulfill({ json: { candidates: [{ content: { role: 'model', parts: [{ text: `Your profit for the last 30 days is ${profit}.` }] } }] } });
+    }
+    return route.fulfill({ json: { candidates: [{ content: { role: 'model', parts: [{ functionCall: { name: 'get_farm_data', args: { report: 'profit' } } }] } }] } });
+  });
+
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Try the demo farm' }).click();
+  await page.waitForURL('**/app');
+  // Connect once, then come back to Today.
+  await page.getByRole('link', { name: 'Ask AI' }).click();
+  await page.getByRole('radio', { name: 'Gemini' }).click();
+  await page.getByLabel('Gemini API key').fill('AIza-test');
+  await page.getByRole('button', { name: 'Connect' }).click();
+  await expect(page.getByRole('link', { name: 'Ask AI' })).toHaveCount(0);
+  await page.goto('/app');
+
+  await page.getByLabel('Message for the assistant').fill('What was my profit?');
+  await page.getByRole('button', { name: 'Ask the assistant' }).click();
+  await page.waitForURL('**/app/assistant');
+  await expect(page.locator('.bubble-user', { hasText: 'What was my profit?' })).toHaveCount(1);
+  await expect(page.getByText(/Looked up profit, \d{4}-\d{2}-\d{2} to \d{4}-\d{2}-\d{2}/)).toBeVisible();
+  await expect(page.getByText(/Your profit for the last 30 days is -?₦[\d,]+/)).toBeVisible();
+  expect(lookup).toContain('Income:');
+  expect(errors).toEqual([]);
+});
+
+// Reproduces the phone bug where writes to IndexedDB hang forever (no success, no error)
+// until the page reloads. Setting window.__storageStuck makes every write transaction hang.
+async function simulateStuckStorage(page: Page) {
+  await page.addInitScript(() => {
+    const original = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (this: IDBDatabase, ...args: Parameters<IDBDatabase['transaction']>) {
+      if (!(window as unknown as { __storageStuck?: boolean }).__storageStuck || args[1] !== 'readwrite') return original.apply(this, args);
+      const never = () => new Proxy({} as Record<string, unknown>, { get: (_t, key) => (key === 'readyState' ? 'pending' : undefined), set: () => true });
+      const store = new Proxy({}, { get: (_t, key) => (key === 'index' ? () => store : key === 'name' ? 'x' : () => never()) });
+      return new Proxy(new EventTarget(), {
+        get: (target, key) => key === 'objectStore' ? () => store : key === 'mode' ? 'readwrite' : key === 'abort' ? () => undefined
+          : key === 'addEventListener' ? target.addEventListener.bind(target) : undefined,
+        set: () => true,
+      }) as unknown as IDBTransaction;
+    };
+  });
+}
+
+test('stuck phone storage: a save that hangs is kept, the app reloads and finishes it', async ({ page }) => {
+  test.setTimeout(60_000); // includes a full page reload
+  await simulateStuckStorage(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Try the demo farm' }).click();
+  await page.waitForURL('**/app');
+  await page.goto('/app/eggs');
+  await page.evaluate(() => { (window as unknown as { __storageStuck: boolean }).__storageStuck = true; });
+  await page.getByRole('button', { name: 'Log eggs' }).first().click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Eggs collected').fill('4321');
+  await dialog.getByRole('button', { name: /^Save/ }).click();
+  await expect(page.getByText(/storage stopped responding/)).toBeVisible({ timeout: 10_000 });
+  // The page reloads by itself; the new page isn't stuck and finishes the save.
+  await expect(page.getByText('Finished saving your entry')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('4,321').or(page.getByText('4321')).first()).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('farmledger.pending-writes'))).toBeNull();
+});
+
+test('stuck phone storage: the assistant’s Save is kept and finished after the reload too', async ({ page }) => {
+  test.setTimeout(60_000); // includes a full page reload
+  await simulateStuckStorage(page);
+  await page.route('https://api.openai.com/v1/models', (route) => route.fulfill({ json: { data: [{ id: 'gpt-test', created: 1 }] } }));
+  await page.route('https://api.openai.com/v1/chat/completions', async (route) => {
+    const body = route.request().postDataJSON() as { messages: { role: string; content: string }[] };
+    const flock = /Active flocks:\n- ([^:]+):/.exec(body.messages[0]!.content)?.[1];
+    await route.fulfill({ json: { choices: [{ message: { role: 'assistant', content: null, tool_calls: [{ id: 'c1', type: 'function', function: {
+      name: 'record_entries', arguments: JSON.stringify({ entries: [{ type: 'feed_used', flock, kg: 77, feed_type: 'Layers Mash' }] }) } }] } }] } });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Try the demo farm' }).click();
+  await page.waitForURL('**/app');
+  await page.goto('/app/assistant');
+  await page.getByRole('radio', { name: 'ChatGPT' }).click();
+  await page.getByLabel('ChatGPT API key').fill('sk-test');
+  await page.getByRole('button', { name: 'Connect' }).click();
+  await page.getByLabel('Message').fill('used 77 kg layers mash');
+  await page.getByLabel('Message').press('Enter');
+  await expect(page.getByText('77 kg of Layers Mash used')).toBeVisible();
+  await page.evaluate(() => { (window as unknown as { __storageStuck: boolean }).__storageStuck = true; });
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Finished saving your entry')).toBeVisible({ timeout: 20_000 });
+  await page.goto('/app/feed');
+  await expect(page.getByText('77 kg').first()).toBeVisible();
 });

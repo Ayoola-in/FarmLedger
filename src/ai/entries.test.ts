@@ -134,7 +134,7 @@ describe('provider sessions', () => {
         : json({ choices: [{ message: { role: 'assistant', content: 'Done.' } }] });
     });
     vi.stubGlobal('fetch', fetchMock);
-    const chat = createSession('openai', 'gpt-test', 'sk-test', tool);
+    const chat = createSession('openai', 'gpt-test', 'sk-test', [tool]);
     const first = await chat.send({ text: '5 eggs' }, 'sys');
     expect(first.calls).toEqual([{ id: 'call_1', name: 'record_entries', args: { entries: [{ type: 'eggs', eggs_collected: 5 }] } }]);
     await chat.send({ results: [{ id: 'call_1', name: 'record_entries', content: 'Saved' }], text: 'thanks' }, 'sys');
@@ -148,7 +148,7 @@ describe('provider sessions', () => {
       bodies.push(JSON.parse(init.body as string));
       return json({ candidates: [{ content: { role: 'model', parts: [{ functionCall: { name: 'record_entries', args: { entries: [] } }, thoughtSignature: 'sig' }] } }] });
     }));
-    const chat = createSession('gemini', 'gemini-test', 'key', tool);
+    const chat = createSession('gemini', 'gemini-test', 'key', [tool]);
     const first = await chat.send({ text: 'hi' }, 'sys');
     await chat.send({ results: [{ id: first.calls[0]!.id, name: 'record_entries', content: 'Saved' }] }, 'sys');
     const [, model, answer] = bodies[1]!.contents;
@@ -169,7 +169,7 @@ describe('provider sessions', () => {
         ],
       }), { status: 200, headers: { 'content-type': 'application/json' } });
     }));
-    const chat = createSession('anthropic', 'claude-opus-5-5', 'sk-ant-test', tool);
+    const chat = createSession('anthropic', 'claude-opus-5-5', 'sk-ant-test', [tool]);
     const first = await chat.send({ text: '5 eggs' }, 'sys');
     expect(first.calls[0]).toMatchObject({ id: 'toolu_1', name: 'record_entries' });
     await chat.send({ results: [{ id: 'toolu_1', name: 'record_entries', content: 'Saved' }], text: 'ok' }, 'sys');
@@ -182,7 +182,7 @@ describe('provider sessions', () => {
 
   it('turns a rejected key into a plain message and keeps history unchanged', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: { message: 'bad key' } }), { status: 401 })));
-    const chat = createSession('openai', 'gpt-test', 'sk-bad', tool);
+    const chat = createSession('openai', 'gpt-test', 'sk-bad', [tool]);
     await expect(chat.send({ text: 'hi' }, 'sys')).rejects.toMatchObject({ kind: 'auth', message: expect.stringMatching(/API key was not accepted/) });
   });
 });

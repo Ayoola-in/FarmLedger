@@ -3,7 +3,7 @@
 // own records, shown to the farmer, and saved only when they tap Save.
 import { addDays, daysBetween, formatDay } from '../domain/dates';
 import { checkEggEntry } from '../domain/health';
-import { birdsAlive, feedStock } from '../domain/metrics';
+import { birdsAlive, feedStock, saleBalance } from '../domain/metrics';
 import { formatMoney, parseNaira } from '../domain/money';
 import type { Day, FarmRecords, Flock, SaleCategory } from '../domain/types';
 
@@ -31,10 +31,14 @@ export type Entry =
   | { kind: 'feed_purchase'; date: Day; feedType: string; kg: number; supplier: string | null; costKobo: number | null }
   | { kind: 'treatment'; date: Day; flockId: string; healthKind: 'vaccine' | 'medication'; product: string; notes: string | null; costKobo: number | null }
   | { kind: 'sale'; date: Day; category: SaleCategory; quantity: number; amountKobo: number; paidKobo: number; customerId: string | null; newCustomer: string | null; flockId: string | null; description: string | null }
-  | { kind: 'expense'; date: Day; category: string; amountKobo: number; vendor: string | null; description: string | null; flockId: string | null };
+  | { kind: 'expense'; date: Day; category: string; amountKobo: number; vendor: string | null; description: string | null; flockId: string | null }
+  | { kind: 'flock'; date: Day; name: string; breed: string; house: string | null; source: string | null; quantity: number; ageDays: number; costKobo: number | null }
+  | { kind: 'payment'; date: Day; customerName: string; totalKobo: number; allocations: { saleId: string; kobo: number }[] }
+  | { kind: 'customer'; date: Day; name: string; phone: string | null };
 
 const WORKER_KINDS = ['eggs', 'deaths', 'feed_used', 'feed_purchase', 'treatment'] as const;
-const MANAGER_KINDS = [...WORKER_KINDS, 'sale', 'expense'] as const;
+const MANAGER_KINDS = [...WORKER_KINDS, 'sale', 'expense', 'payment', 'flock', 'customer'] as const;
+const MONEY_KINDS = ['sale', 'expense', 'payment', 'flock', 'customer'];
 const DEFAULT_FEEDS = ['Chick Mash', 'Grower Mash', 'Layers Mash'];
 const EXPENSE_CATEGORIES = ['Labour', 'Utilities', 'Transport', 'Repairs', 'Equipment', 'Rent', 'Packaging', 'Other'];
 const SALE_CATEGORIES: SaleCategory[] = ['eggs', 'birds', 'manure', 'other'];
@@ -47,30 +51,36 @@ export function recordTool(canManage: boolean): ToolSpec {
     type: {
       type: 'string',
       enum: [...(canManage ? MANAGER_KINDS : WORKER_KINDS)],
-      description: 'eggs = eggs collected; deaths = birds that died; feed_used = feed given to a flock; feed_purchase = feed bought into the store; treatment = vaccine or medication given' + (canManage ? '; sale = anything sold; expense = any other cost' : ''),
+      description: 'eggs = eggs collected; deaths = birds that died; feed_used = feed given to a flock; feed_purchase = feed bought into the store; treatment = vaccine or medication given' +
+        (canManage ? '; sale = anything sold; expense = any other cost; payment = money a customer paid towards what they owe; flock = a new batch of birds; customer = a new customer' : ''),
     },
     date: { type: 'string', description: 'Day it happened, YYYY-MM-DD. Leave out for today.' },
     flock: { type: 'string', description: 'Flock name exactly as listed. Needed for eggs, deaths, feed_used and treatment, and for sales of birds.' },
+    name: { type: 'string', description: 'flock: name for the new flock / customer: the customer’s name' },
     eggs_collected: { type: 'integer', description: 'eggs: total eggs collected, including broken and dirty ones. Convert crates to eggs using the crate size.' },
     eggs_broken: { type: 'integer', description: 'eggs: how many of them were broken' },
     eggs_dirty: { type: 'integer', description: 'eggs: how many of them were dirty' },
-    birds: { type: 'integer', description: 'deaths: number of birds that died' },
+    birds: { type: 'integer', description: 'deaths: number of birds that died / flock: number of birds received' },
     cause: { type: 'string', description: 'deaths: cause, if the farmer said' },
     feed_type: { type: 'string', description: 'feed_used / feed_purchase: feed type, e.g. Layers Mash' },
     kg: { type: 'number', description: 'feed_used / feed_purchase: amount in kg. A bag is 25 kg unless the farmer says otherwise.' },
-    supplier: { type: 'string', description: 'feed_purchase: who sold it' },
+    supplier: { type: 'string', description: 'feed_purchase / flock: who sold it' },
     treatment_kind: { type: 'string', enum: ['vaccine', 'medication'], description: 'treatment: vaccine or medication' },
     product: { type: 'string', description: 'treatment: product name, e.g. Gumboro vaccine' },
     note: { type: 'string', description: 'Any extra note' },
   };
   if (canManage) {
     Object.assign(properties, {
-      cost_naira: { type: 'number', description: 'feed_purchase / treatment: total cost in naira' },
+      cost_naira: { type: 'number', description: 'feed_purchase / treatment / flock: total cost in naira' },
+      breed: { type: 'string', description: 'flock: breed, e.g. Isa Brown' },
+      house: { type: 'string', description: 'flock: pen or house' },
+      age_days: { type: 'integer', description: 'flock: age in days on arrival, 0 for day-old chicks. Point-of-lay birds are about 126 days.' },
+      phone: { type: 'string', description: 'customer: phone number' },
       sale_category: { type: 'string', enum: SALE_CATEGORIES, description: 'sale: what was sold' },
       quantity: { type: 'number', description: 'sale: crates for eggs, number of birds for birds, otherwise the quantity' },
-      amount_naira: { type: 'number', description: 'sale: total charged / expense: amount paid, in naira' },
+      amount_naira: { type: 'number', description: 'sale: total charged / expense: amount paid / payment: amount the customer paid, in naira' },
       paid_naira: { type: 'number', description: 'sale: amount paid so far. Leave out when paid in full; 0 when sold on credit.' },
-      customer: { type: 'string', description: 'sale: customer name, if given' },
+      customer: { type: 'string', description: 'sale / payment: customer name' },
       expense_category: { type: 'string', description: `expense: one of ${EXPENSE_CATEGORIES.join(', ')}` },
       vendor: { type: 'string', description: 'expense: who was paid' },
     });
@@ -164,7 +174,7 @@ export function checkEntries(args: unknown, ctx: EntryContext): { entries: Entry
     const kind = text(e.type);
     const fail = (msg: string) => errors.push(`Entry ${i + 1} (${kind ?? 'unknown'}): ${msg}`);
     if (!kind || !allowed.includes(kind)) {
-      if (kind === 'sale' || kind === 'expense') return fail('only owners and managers can record money. Tell the farmer to ask their manager.');
+      if (kind && MONEY_KINDS.includes(kind)) return fail('only owners and managers can do this. Tell the farmer to ask their manager.');
       return fail(`type must be one of ${allowed.join(', ')}.`);
     }
     const { date, error: dateError } = checkDate(e.date, today);
@@ -282,6 +292,52 @@ export function checkEntries(args: unknown, ctx: EntryContext): { entries: Entry
         entries.push({ kind, date, category, amountKobo: amount, vendor: text(e.vendor), description: note, flockId });
         return;
       }
+      case 'flock': {
+        const name = text(e.name) ?? text(e.flock);
+        const quantity = number(e.birds ?? e.quantity);
+        const ageDays = present(e.age_days) ? number(e.age_days) : 0;
+        if (!name) return fail('name for the new flock is needed.');
+        if (records.flocks.some((f) => f.status === 'active' && f.name.toLowerCase() === name.toLowerCase())) return fail(`there is already an active flock called ${name}. Pick another name.`);
+        if (!quantity || !Number.isInteger(quantity)) return fail('birds (how many were received) must be a whole number above 0.');
+        if (ageDays === null || !Number.isInteger(ageDays)) return fail('age_days must be a whole number of days; 0 for day-old chicks.');
+        const cost = present(e.cost_naira) ? kobo(e.cost_naira) : null;
+        if (present(e.cost_naira) && cost === null) return fail('cost_naira must be a number.');
+        entries.push({ kind, date, name, breed: text(e.breed) ?? '', house: text(e.house), source: text(e.supplier), quantity, ageDays, costKobo: cost });
+        return;
+      }
+      case 'payment': {
+        const who = text(e.customer) ?? text(e.name);
+        const amount = kobo(e.amount_naira);
+        if (!who) return fail('customer is needed.');
+        if (!amount) return fail('amount_naira is needed.');
+        const wanted = who.toLowerCase();
+        const exact = records.customers.filter((c) => c.name.toLowerCase() === wanted);
+        const found = exact.length ? exact : records.customers.filter((c) => c.name.toLowerCase().includes(wanted));
+        if (found.length !== 1) return fail(`no single customer matches "${who}". Customers: ${records.customers.map((c) => c.name).join(', ') || 'none'}.`);
+        const customer = found[0] as (typeof found)[number];
+        // Pays off the oldest debts first, the way farmers usually count it.
+        const unpaid = records.sales.filter((x) => x.customer_id === customer.id && saleBalance(x, records.payments) > 0).sort((x, y) => x.date.localeCompare(y.date));
+        const owed = unpaid.reduce((sum, x) => sum + saleBalance(x, records.payments), 0);
+        if (!owed) return fail(`${customer.name} owes nothing.`);
+        if (amount > owed) return fail(`${customer.name} owes only ${formatMoney(owed)}.`);
+        let left = amount;
+        const allocations: { saleId: string; kobo: number }[] = [];
+        for (const x of unpaid) {
+          if (!left) break;
+          const pay = Math.min(left, saleBalance(x, records.payments));
+          allocations.push({ saleId: x.id, kobo: pay });
+          left -= pay;
+        }
+        entries.push({ kind, date, customerName: customer.name, totalKobo: amount, allocations });
+        return;
+      }
+      case 'customer': {
+        const name = text(e.name) ?? text(e.customer);
+        if (!name) return fail('name is needed.');
+        if (records.customers.some((c) => c.name.toLowerCase() === name.toLowerCase())) return fail(`${name} is already a customer.`);
+        entries.push({ kind, date, name, phone: text(e.phone) });
+        return;
+      }
     }
   });
   return { entries, errors };
@@ -323,6 +379,15 @@ export function describeEntry(entry: Entry, ctx: Pick<EntryContext, 'records' | 
     }
     case 'expense':
       return { title: `${entry.category}: ${formatMoney(entry.amountKobo)}`, detail: `${when}${flock}${entry.vendor ? ` · ${entry.vendor}` : ''}${entry.description ? ` · ${entry.description}` : ''}` };
+    case 'flock':
+      return {
+        title: `New flock ${entry.name}: ${plural(entry.quantity, 'bird')}${entry.breed ? ` ${entry.breed}` : ''}`,
+        detail: `Received ${when.toLowerCase() === 'today' ? 'today' : when}${entry.ageDays ? ` at ${entry.ageDays} days old` : ' as day-old chicks'}${entry.house ? ` · ${entry.house}` : ''}${entry.source ? ` · from ${entry.source}` : ''}${entry.costKobo ? ` · ${formatMoney(entry.costKobo)}` : ''}`,
+      };
+    case 'payment':
+      return { title: `${entry.customerName} paid ${formatMoney(entry.totalKobo)}`, detail: `${when} · towards ${plural(entry.allocations.length, 'unpaid sale')}` };
+    case 'customer':
+      return { title: `New customer: ${entry.name}`, detail: entry.phone ?? 'No phone number' };
   }
 }
 
@@ -363,6 +428,22 @@ export async function saveEntry(entry: Entry, save: SaveFn, canManage: boolean):
       if (entry.paidKobo > 0) await save('payments', { date: entry.date, sale_id: sale.id, amount_kobo: entry.paidKobo });
       return;
     }
+    case 'flock': {
+      const id = crypto.randomUUID();
+      await save('flocks', {
+        id, name: entry.name, breed: entry.breed, house: entry.house, source: entry.source, acquired_on: entry.date,
+        age_at_acquisition_days: entry.ageDays, quantity: entry.quantity, status: 'active', closed_on: null, notes: null,
+      }, canManage && entry.costKobo
+        ? { cost: { kobo: entry.costKobo, date: entry.date, category: 'Birds', description: `Purchase of ${entry.name}`, vendor: entry.source, source: 'flock', flockId: id } }
+        : {});
+      return;
+    }
+    case 'payment':
+      for (const a of entry.allocations) await save('payments', { date: entry.date, sale_id: a.saleId, amount_kobo: a.kobo });
+      return;
+    case 'customer':
+      await save('customers', { name: entry.name, phone: entry.phone });
+      return;
     case 'expense':
       await save('expenses', {
         date: entry.date, category: entry.category, amount_kobo: entry.amountKobo, vendor: entry.vendor, description: entry.description,
@@ -402,11 +483,12 @@ export function systemPrompt(ctx: EntryContext): string {
     ...(canManage && records.customers.length ? [`Customers: ${records.customers.slice(0, 50).map((c) => c.name).join(', ')}.`] : []),
     '',
     'How to work:',
+    `- For any question about numbers (eggs, deaths, feed, profit, expenses, sales, debts, a flock's costs), call get_farm_data first and answer from what it returns. Say which dates the figures cover. Never make up figures.`,
     `- When the farmer describes things to record, call ${TOOL_NAME} once with every entry from their message. Work out dates like "yesterday" from today's date.`,
     '- The app then shows the entries to the farmer with Save and Discard buttons. Nothing is saved until they tap Save, and the tool result tells you what happened. Never say something is saved before that.',
     '- If something needed is missing or unclear (for example which flock when there are several, or the number of eggs), ask one short question instead of guessing. Never make up numbers.',
     '- If the tool result reports a problem, fix the entry if you can, otherwise ask the farmer.',
-    '- You can only add new records. To change or delete a record, tell the farmer to open it in the app.',
+    '- You can add new records and look things up. To change, delete or close an existing record, tell the farmer where to do it in the app.',
     '- Reply in a few plain words, in the same language and style the farmer uses (English or Pidgin). No markdown tables.',
   ].join('\n');
 }

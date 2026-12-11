@@ -9,6 +9,7 @@ import { LineChart } from '../ui/charts';
 import { useFarm } from '../ui/farm';
 import { useForms } from '../ui/forms';
 import { Empty, PageHead, Tile } from '../ui/kit';
+import { AskCard } from '../ui/AskAi';
 import { QuickButton } from '../ui/Shell';
 
 function greeting(): string {
@@ -52,6 +53,7 @@ export default function Today() {
     return (
       <>
         <PageHead title={`${greeting()}`} sub={farm.name} />
+        {canManage && <AskCard canManage />}
         <div className="card" data-tour="first-flock">
           <Empty
             icon={<Bird size={26} />}
@@ -67,6 +69,7 @@ export default function Today() {
   return (
     <div className="stack-lg">
       <PageHead title={greeting()} sub={<><span className="hide-sm">{farm.name} · </span>{formatDay(today)}</>} />
+      <AskCard canManage={canManage} />
 
       <section className="quick-grid" aria-label="Log something" data-tour="quick">
         <QuickButton icon={<Egg size={26} />} label="Log eggs" onClick={() => forms.open({ type: 'eggs' })} />

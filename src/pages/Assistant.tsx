@@ -1,13 +1,17 @@
-import { ArrowSquareOut, CheckCircle, Gear, PaperPlaneRight, Sparkle, Trash, X } from '@phosphor-icons/react';
+import { ArrowSquareOut, CheckCircle, Gear, MagnifyingGlass, PaperPlaneRight, Sparkle, Trash, X } from '@phosphor-icons/react';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { checkEntries, describeEntry, recordTool, saveEntry, systemPrompt, TOOL_NAME, type Entry, type EntryContext } from '../ai/entries';
-import { AiError, createSession, listModels, PROVIDER_IDS, PROVIDERS, type ChatSession, type ProviderId, type Reply, type ToolResult } from '../ai/providers';
+import { fallbackModel, modelLabel, modelOptions, modelTag } from '../ai/models';
+import { AiError, createSession, FALLBACK_KINDS, listModels, PROVIDER_IDS, PROVIDERS, type ChatSession, type ProviderId, type Reply, type ToolResult } from '../ai/providers';
+import { REPORT_TOOL, reportTool, runReport } from '../ai/reports';
 import { loadAiSettings, saveAiSettings, type AiSettings } from '../ai/settings';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useFarm } from '../ui/farm';
-import { Field, PageHead, SelectField, useToast } from '../ui/kit';
+import { Field, PageHead, useToast } from '../ui/kit';
 
 type Item =
-  | { id: number; role: 'user' | 'assistant' | 'error' | 'note'; text: string }
+  | { id: number; role: 'user' | 'assistant' | 'note' | 'lookup'; text: string }
+  | { id: number; role: 'error'; text: string; link?: { href: string; label: string } }
   | { id: number; role: 'proposal'; callId: string; session: number; entries: Entry[]; status: 'pending' | 'saving' | 'saved' | 'discarded' | 'skipped' | 'failed'; error?: string };
 
 type Proposal = Extract<Item, { role: 'proposal' }>;
@@ -26,6 +30,7 @@ export default function Assistant() {
   const farm = useFarm();
   const toast = useToast();
   const [settings, setSettings] = useState<AiSettings>(loadAiSettings);
+  const settingsRef = useRef(settings);
   const [showSetup, setShowSetup] = useState(() => !settings.keys[settings.provider]);
   const [items, setItemsState] = useState<Item[]>(memory.items);
   const [draft, setDraft] = useState('');
@@ -34,7 +39,6 @@ export default function Assistant() {
 
   const provider = settings.provider;
   const key = settings.keys[provider];
-  const model = settings.models[provider];
   const info = PROVIDERS[provider];
 
   const ctx: EntryContext = useMemo(() => ({
@@ -54,17 +58,34 @@ export default function Assistant() {
 
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' }); }, [items.length, busy]);
 
+  // A message typed on another screen (the box on Today) is sent once on arrival.
+  const location = useLocation();
+  const navigate = useNavigate();
+  const handedOver = useRef(false);
+  useEffect(() => {
+    const incoming = (location.state as { message?: string } | null)?.message?.trim();
+    if (!incoming || handedOver.current) return;
+    handedOver.current = true;
+    navigate(location.pathname, { replace: true, state: null });
+    if (settingsRef.current.keys[settingsRef.current.provider]) void sendText(incoming);
+    else setDraft(incoming);
+  }, []);
+
   const changeSettings = (next: AiSettings) => {
+    settingsRef.current = next;
     setSettings(next);
     saveAiSettings(next);
   };
+  const selectModel = (p: ProviderId, id: string) =>
+    changeSettings({ ...settingsRef.current, models: { ...settingsRef.current.models, [p]: id } });
 
   /** A new provider, model or key starts a new conversation with the AI. */
   function session(): ChatSession {
-    const forWhat = `${provider}|${model}|${key}|${farm.canManage}`;
+    const { provider: p, models, keys } = settingsRef.current;
+    const forWhat = `${p}|${models[p]}|${keys[p]}|${farm.canManage}`;
     if (!memory.session || memory.sessionFor !== forWhat) {
-      if (memory.session) add({ role: 'note', text: `New conversation with ${info.label} · ${model}` });
-      memory.session = createSession(provider, model, key as string, recordTool(farm.canManage));
+      if (memory.session) add({ role: 'note', text: `New conversation with ${modelLabel(models[p])}` });
+      memory.session = createSession(p, models[p], keys[p] as string, [recordTool(farm.canManage), reportTool(farm.canManage)]);
       memory.sessionFor = forWhat;
       memory.sessionId += 1;
       memory.waiting = [];
@@ -77,6 +98,13 @@ export default function Assistant() {
     const now: ToolResult[] = [];
     let proposed = false;
     for (const call of reply.calls) {
+      if (call.name === REPORT_TOOL) {
+        // Looking things up changes nothing, so it runs straight away.
+        const result = runReport(call.args, ctxRef.current);
+        add({ role: 'lookup', text: `Looked up ${result.label}` });
+        now.push({ id: call.id, name: call.name, content: result.content, isError: result.isError });
+        continue;
+      }
       if (call.name !== TOOL_NAME) {
         now.push({ id: call.id, name: call.name, content: `Unknown tool ${call.name}.`, isError: true });
         continue;
@@ -105,20 +133,44 @@ export default function Assistant() {
     }
     memory.waiting = [];
     setBusy(true);
+    const tried = new Set<string>();
     try {
-      const chat = session();
-      let input: { text?: string; results?: ToolResult[] } = { text, results };
-      // A few rounds lets the AI fix entries the app rejected, without looping forever.
-      for (let round = 0; round < 4; round += 1) {
-        const reply = await chat.send(input, systemPrompt(ctxRef.current));
-        if (reply.text) add({ role: 'assistant', text: reply.text });
-        const next = handleCalls(reply);
-        if (!next) break;
-        input = { results: next };
-        results = next;
+      for (;;) {
+        const p = settingsRef.current.provider;
+        const current = settingsRef.current.models[p];
+        tried.add(current);
+        let answered = false;
+        try {
+          const chat = session();
+          let input: { text?: string; results?: ToolResult[] } = { text, results };
+          // A few rounds lets the AI fix entries the app rejected, without looping forever.
+          for (let round = 0; round < 6; round += 1) {
+            const reply = await chat.send(input, systemPrompt(ctxRef.current));
+            answered = true;
+            if (reply.text) add({ role: 'assistant', text: reply.text });
+            const next = handleCalls(reply);
+            if (!next) break;
+            input = { results: next };
+            results = next;
+          }
+          return;
+        } catch (error) {
+          // Out of credit, quota or capacity: retry the message on the provider's free or cheapest model.
+          // Only before any reply, so nothing the AI already proposed is shown twice.
+          const next = !answered && tried.size < 4 && error instanceof AiError && FALLBACK_KINDS.has(error.kind)
+            ? fallbackModel(p, current, settingsRef.current.available[p] ?? [], tried)
+            : undefined;
+          if (!next) throw error;
+          const why = error instanceof AiError && error.kind === 'credit' ? 'no credit or quota left' : error instanceof AiError && error.kind === 'model' ? 'not available on your account' : 'busy right now';
+          add({ role: 'note', text: `${modelLabel(current)}: ${why}. Switched to ${modelLabel(next)}${modelTag(p, next) === 'free' ? ' (free)' : modelTag(p, next) === 'cheapest' ? ' (cheapest)' : ''}.` });
+          selectModel(p, next);
+          // The new model starts a fresh conversation, so the old tool answers don't apply.
+          memory.session = null;
+          results = [];
+        }
       }
     } catch (error) {
-      add({ role: 'error', text: error instanceof AiError ? error.message : 'Something went wrong with the AI.' });
+      add(failure(error, tried.size > 1));
       if (error instanceof AiError && error.kind === 'auth') setShowSetup(true);
       // The failed message never reached the AI, so its answers stay waiting.
       if (results.length && !memory.waiting.length) memory.waiting = results;
@@ -127,12 +179,29 @@ export default function Assistant() {
     }
   }
 
+  /** An error the farmer can act on, with a link to fix it where there is one. */
+  function failure(error: unknown, afterFallback: boolean): NewItem {
+    if (!(error instanceof AiError)) return { role: 'error', text: 'Something went wrong with the AI.' };
+    const p = settingsRef.current.provider;
+    const pi = PROVIDERS[p];
+    if (error.kind === 'credit') {
+      return p === 'gemini'
+        ? { role: 'error', text: `Google’s free limit is used up${afterFallback ? ' on every free Gemini model' : ''}. It resets after a minute, and the daily limit resets each day. To keep going now, turn on billing in Google AI Studio.`, link: { href: pi.billingUrl, label: 'Check Gemini usage' } }
+        : { role: 'error', text: `Your ${pi.company} account has no credit left${afterFallback ? ', even for the cheapest model' : ''}. ${pi.label} has no free models. Add credit, or connect Gemini, which has a free tier.`, link: { href: pi.billingUrl, label: `Add ${pi.company} credit` } };
+    }
+    return { role: 'error', text: afterFallback ? `${error.message} Other models didn’t work either.` : error.message };
+  }
+
   async function send(e?: FormEvent) {
     e?.preventDefault();
     const text = draft.trim();
     if (!text || busy) return;
     if (!key) { setShowSetup(true); return; }
     setDraft('');
+    await sendText(text);
+  }
+
+  async function sendText(text: string) {
     add({ role: 'user', text });
     await run(text);
   }
@@ -183,12 +252,15 @@ export default function Assistant() {
     'Collected 230 eggs today, 6 broken',
     'Yesterday 2 birds died, looked like heat stress',
     'Gave the birds 3 bags of layers mash today',
-    ...(farm.canManage ? ['Sold 10 crates to Mama Bisi for 48,000, she paid 30,000'] : ['Gave Newcastle vaccine this morning']),
+    ...(farm.canManage
+      ? ['Sold 10 crates to Mama Bisi for 48,000, she paid 30,000', 'What was my profit last month?', 'How much did I spend on feed this month?', 'Add a new flock: 500 Isa Brown day-old chicks for 450,000']
+      : ['Gave Newcastle vaccine this morning', 'How many eggs did we collect this week?']),
   ];
 
   return (
     <div className="assistant">
-      <PageHead title="Assistant" sub={key ? `${info.label} · ${model}` : 'Type what happened on the farm and it’s filled in for you'}>
+      <PageHead title="Assistant" sub={key ? undefined : 'Type what happened on the farm and it’s filled in for you'}>
+        {key && <ModelPicker compact provider={provider} settings={settings} onSelect={(id) => selectModel(provider, id)} />}
         {items.length > 0 && <button type="button" className="btn btn-ghost btn-sm" onClick={clearChat}><Trash size={17} />Clear chat</button>}
         <button type="button" className="btn btn-sm" aria-expanded={showSetup} onClick={() => setShowSetup((s) => !s)}><Gear size={17} />AI settings</button>
       </PageHead>
@@ -200,8 +272,8 @@ export default function Assistant() {
           {items.length === 0 && (
             <div className="chat-empty">
               <span className="quick-icon" aria-hidden="true"><Sparkle size={24} /></span>
-              <h3>Tell me what happened today</h3>
-              <p className="muted small">Write it the way you’d say it. I’ll fill in the records and show them to you before anything is saved.</p>
+              <h3>Tell me what happened, or ask me anything</h3>
+              <p className="muted small">Write it the way you’d say it. I’ll fill in records (shown to you before anything is saved), add flocks and customers, and answer questions about eggs, feed{farm.canManage ? ', expenses and profit' : ' and deaths'}.</p>
               <div className="chat-examples">
                 {examples.map((ex) => <button key={ex} type="button" className="chip" onClick={() => setDraft(ex)}>{ex}</button>)}
               </div>
@@ -210,7 +282,13 @@ export default function Assistant() {
           {items.map((item) => {
             if (item.role === 'proposal') return <ProposalCard key={item.id} item={item} ctx={ctx} onSave={() => void saveProposal(item)} onDiscard={() => discard(item)} />;
             if (item.role === 'note') return <p key={item.id} className="chat-note">{item.text}</p>;
-            return <div key={item.id} className={`bubble bubble-${item.role}`}>{item.text}</div>;
+            if (item.role === 'lookup') return <p key={item.id} className="chat-lookup"><MagnifyingGlass size={14} />{item.text}</p>;
+            return (
+              <div key={item.id} className={`bubble bubble-${item.role}`}>
+                {item.text}
+                {item.role === 'error' && item.link && <a className="bubble-link" href={item.link.href} target="_blank" rel="noreferrer"><ArrowSquareOut size={15} />{item.link.label}</a>}
+              </div>
+            );
           })}
           {busy && <div className="bubble bubble-assistant bubble-typing" role="status" aria-label="The AI is replying"><span /><span /><span /></div>}
           <div ref={endRef} />
@@ -263,6 +341,59 @@ function ProposalCard({ item, ctx, onSave, onDiscard }: { item: Proposal; ctx: E
 }
 
 const CUSTOM = '__custom__';
+const TAG_TEXT = { free: ' · free', cheapest: ' · cheapest' } as const;
+
+const FREE_NOTE: Record<ProviderId, string> = {
+  gemini: 'Flash and Flash-Lite models are free within Google’s limits. If a model runs out of credit or quota, the assistant switches to a free one by itself.',
+  anthropic: 'Claude has no free models. If a model runs out of credit or is busy, the assistant switches to the cheapest one by itself.',
+  openai: 'ChatGPT has no free models. If a model runs out of credit or is busy, the assistant switches to the cheapest one by itself.',
+};
+
+/** Every model the account offers, grouped, with plain names and which are free or cheapest. */
+function ModelPicker({ provider, settings, onSelect, compact, allowCustom }: {
+  provider: ProviderId; settings: AiSettings; onSelect: (id: string) => void; compact?: boolean; allowCustom?: boolean;
+}) {
+  const info = PROVIDERS[provider];
+  const loaded = settings.available[provider] ?? [];
+  const model = settings.models[provider];
+  const ids = loaded.length ? loaded : info.models;
+  const [custom, setCustom] = useState(false);
+  const options = modelOptions(provider, ids.includes(model) ? ids : [model, ...ids]);
+  const recommended = options.filter((o) => info.models.includes(o.id) || o.id === model && !ids.includes(model));
+  const free = options.filter((o) => o.tag && !recommended.includes(o));
+  const rest = options.filter((o) => !recommended.includes(o) && !free.includes(o));
+  const groups = [
+    { label: 'Recommended', items: recommended },
+    { label: provider === 'gemini' ? 'Free' : 'Cheapest', items: free },
+    { label: loaded.length ? `All models on your ${info.company} account` : 'More', items: rest },
+  ].filter((g) => g.items.length);
+  const id = `model-${provider}${compact ? '-top' : ''}`;
+
+  return (
+    <div className={compact ? 'model-pick-compact' : 'field'}>
+      <label className={compact ? 'sr-only' : 'field-label'} htmlFor={id}>{compact ? `${info.label} model` : 'Model'}</label>
+      <select
+        id={id}
+        className="input"
+        value={custom ? CUSTOM : model}
+        onChange={(e) => {
+          if (e.target.value === CUSTOM) return setCustom(true);
+          setCustom(false);
+          onSelect(e.target.value);
+        }}
+      >
+        {groups.map((g) => (
+          <optgroup key={g.label} label={g.label}>
+            {g.items.map((o) => <option key={o.id} value={o.id}>{compact ? `${info.label}: ` : ''}{o.label}{o.tag ? TAG_TEXT[o.tag] : ''}</option>)}
+          </optgroup>
+        ))}
+        {allowCustom && <option value={CUSTOM}>Other (type the model ID)…</option>}
+      </select>
+      {!compact && <div className="field-hint">{loaded.length ? `${loaded.length} models on your ${info.company} account. ` : ''}{FREE_NOTE[provider]}</div>}
+      {custom && <Field label="Model ID" value={model} onChange={(v) => onSelect(v.trim())} placeholder={info.models[0]} />}
+    </div>
+  );
+}
 
 function Setup({ settings, onChange, onDone }: { settings: AiSettings; onChange: (s: AiSettings) => void; onDone: () => void }) {
   const provider = settings.provider;
@@ -271,11 +402,10 @@ function Setup({ settings, onChange, onDone }: { settings: AiSettings; onChange:
   const [keyInput, setKeyInput] = useState('');
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string>();
-  const models = settings.available[provider]?.length ? settings.available[provider] as string[] : info.models;
   const model = settings.models[provider];
-  const [custom, setCustom] = useState(!models.includes(model));
+  const select = (id: string) => onChange({ ...settings, models: { ...settings.models, [provider]: id } });
 
-  const pick = (p: ProviderId) => { setKeyInput(''); setError(undefined); setCustom(false); onChange({ ...settings, provider: p }); };
+  const pick = (p: ProviderId) => { setKeyInput(''); setError(undefined); onChange({ ...settings, provider: p }); };
 
   async function connect(e: FormEvent) {
     e.preventDefault();
@@ -285,10 +415,12 @@ function Setup({ settings, onChange, onDone }: { settings: AiSettings; onChange:
     setError(undefined);
     try {
       const available = await listModels(provider, key);
-      const keep = available.includes(model) || !available.length ? model : (info.models.find((m) => available.includes(m)) ?? available[0] as string);
+      // Keep the farmer's choice when the account has it; otherwise the first recommended, then a free model.
+      const keep = available.includes(model) || !available.length
+        ? model
+        : (info.models.find((m) => available.includes(m)) ?? fallbackModel(provider, '', available, new Set()) ?? available[0] as string);
       onChange({ ...settings, keys: { ...settings.keys, [provider]: key }, available: { ...settings.available, [provider]: available }, models: { ...settings.models, [provider]: keep } });
       setKeyInput('');
-      setCustom(false);
       onDone();
     } catch (err) {
       setError(err instanceof AiError ? err.message : 'Couldn’t check that key.');
@@ -314,21 +446,11 @@ function Setup({ settings, onChange, onDone }: { settings: AiSettings; onChange:
         ))}
       </div>
 
+      <ModelPicker key={provider} provider={provider} settings={settings} onSelect={select} allowCustom />
+
       {savedKey ? (
         <div className="stack">
           <p className="small">Connected with the key ending <strong>…{savedKey.slice(-4)}</strong>.</p>
-          <SelectField
-            label="Model"
-            value={custom ? CUSTOM : model}
-            onChange={(v) => {
-              if (v === CUSTOM) return setCustom(true);
-              setCustom(false);
-              onChange({ ...settings, models: { ...settings.models, [provider]: v } });
-            }}
-            options={[...models.map((m) => ({ value: m, label: m })), { value: CUSTOM, label: 'Other (type the model name)' }]}
-            hint={settings.available[provider]?.length ? `${models.length} models available on your ${info.company} account` : undefined}
-          />
-          {custom && <Field label="Model name" value={model} onChange={(v) => onChange({ ...settings, models: { ...settings.models, [provider]: v.trim() } })} placeholder={info.models[0]} />}
           <div className="row">
             <button type="button" className="btn btn-primary btn-sm" onClick={onDone}>Done</button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={removeKey}><Trash size={16} />Remove key</button>
@@ -339,7 +461,7 @@ function Setup({ settings, onChange, onDone }: { settings: AiSettings; onChange:
           <ol className="setup-steps small">
             <li>Open {info.company}’s key page and sign in or create an account.</li>
             <li>Create a new API key and copy it.</li>
-            <li>Paste it below and tap Connect.</li>
+            <li>Paste it below and tap Connect. Your full list of models then appears above.</li>
           </ol>
           <div>
             <a className="btn btn-sm" href={info.keyUrl} target="_blank" rel="noreferrer"><ArrowSquareOut size={17} />Get your {info.label} API key</a>
