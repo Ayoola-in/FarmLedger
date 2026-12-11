@@ -37,10 +37,16 @@ export default function Today() {
       .filter((r) => r.rate !== null);
     const weight = rates.reduce((n, r) => n + r.alive, 0);
     const laying = weight > 0 ? rates.reduce((n, r) => n + (r.rate as number) * r.alive, 0) / weight : null;
+    // Deaths in active flocks: today, and the last 7 days against the birds there were.
+    const activeIds = new Set(active.map((f) => f.id));
+    const weekAgo = addDays(today, -6);
+    const deathLogs = records.mortality_logs.filter((m) => activeIds.has(m.flock_id) && m.date <= today);
+    const deathsToday = deathLogs.filter((m) => m.date === today).reduce((n, m) => n + m.quantity, 0);
+    const deathsWeek = deathLogs.filter((m) => m.date >= weekAgo).reduce((n, m) => n + m.quantity, 0);
     const days = lastNDays(todayLogs.length > 0 ? today : yesterday, 30);
     const eggSeries = days.map((d) => records.egg_logs.filter((e) => e.date === d).reduce((n, e) => n + e.collected, 0));
     return {
-      active, birds, eggsToday, eggsYesterday, feedKg, soonest, laying, days, eggSeries,
+      active, birds, eggsToday, eggsYesterday, deathsToday, deathsWeek, feedKg, soonest, laying, days, eggSeries,
       missing: missingEggLogs(records, today),
       alerts: computeAlerts(records, today, farm.low_feed_days, canManage ? { crateSize: farm.crate_size } : undefined),
       month: canManage ? profitAndLoss(records, startOfMonth(today), today) : null,
@@ -89,6 +95,12 @@ export default function Today() {
           note={view.eggsToday >= farm.crate_size ? `${crates.crates} crates, ${crates.loose} eggs` : `Yesterday: ${view.eggsYesterday.toLocaleString()}`}
         />
         <Tile label="Birds alive" value={view.birds.toLocaleString()} note={`${view.active.length} active flock${view.active.length === 1 ? '' : 's'}`} />
+        <Tile
+          label="Deaths today"
+          value={view.deathsToday.toLocaleString()}
+          tone={view.deathsToday > 0 ? 'neg' : undefined}
+          note={`Last 7 days: ${view.deathsWeek.toLocaleString()}${view.birds + view.deathsWeek > 0 ? ` (${((view.deathsWeek / (view.birds + view.deathsWeek)) * 100).toFixed(1)}%)` : ''}`}
+        />
         <Tile label="Laying rate" value={view.laying === null ? '–' : `${Math.round(view.laying * 100)}%`} note="Last 7 days" />
         <Tile label="Feed in stock" value={`${Math.round(view.feedKg).toLocaleString()} kg`} note={view.soonest !== undefined ? `Lowest type: ${view.soonest} days left` : 'No recent use'} />
         {view.month && (
