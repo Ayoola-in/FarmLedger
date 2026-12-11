@@ -12,6 +12,7 @@ import { useFarm } from './farm';
 import { AskFab } from './AskAi';
 import { useForms } from './forms';
 import { Sheet } from './kit';
+import { NotificationBell } from './Notifications';
 import { useTour } from './Tour';
 
 const NAV = [
@@ -116,7 +117,10 @@ export function Shell({ children }: { children: ReactNode }) {
   return (
     <div className="shell">
       <nav className="sidebar" aria-label="Main">
-        <Link to="/app" className="brand"><img src="/logo-mark.webp" alt="" width="36" height="36" />FarmLedger</Link>
+        <div className="sidebar-head">
+          <Link to="/app" className="brand"><img src="/logo-mark.webp" alt="" width="36" height="36" />FarmLedger</Link>
+          <NotificationBell placement="side" />
+        </div>
         <ul className="nav-list" data-tour="nav">
           {items.map(({ to, label, icon: Icon, end }) => (
             <li key={to}>
@@ -154,6 +158,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <Link to="/app" className="brand"><img src="/logo-mark.webp" alt="" width="30" height="30" /><span className="topbar-name">{farmName || 'FarmLedger'}</span></Link>
           <div className="topbar-end">
             <SyncPill />
+            <NotificationBell placement="top" />
             <button type="button" className="btn btn-ghost btn-icon" aria-label="Take the tour" onClick={tour.start}><Question size={22} /></button>
           </div>
         </div>

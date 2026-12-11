@@ -684,3 +684,75 @@ test('assistant replies show bold and lists instead of ** and <b> symbols', asyn
   await expect(reply).not.toContainText('<b>');
   await expect(reply).not.toContainText('###');
 });
+
+test('the bell counts new alerts, lists them, and clears once opened', async ({ page }) => {
+  const errors = watchErrors(page);
+  await openDemo(page);
+  const bell = page.getByRole('button', { name: /^Notifications, \d+ new$/ });
+  await expect(bell).toBeVisible();
+  await bell.click();
+  const panel = page.getByRole('dialog', { name: 'Notifications' });
+  await expect(panel.getByRole('link', { name: /Deaths are up in Batch A/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Notifications', exact: true })).toBeVisible();
+  // Seen stays seen after a reload.
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Notifications', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Notifications', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Notifications' }).getByRole('link', { name: /Deaths are up in Batch A/ }).click();
+  await expect(page).toHaveURL(/\/app\/flocks\/.+/);
+  await expect(page.getByRole('dialog', { name: 'Notifications' })).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test('assistant: attach a photo, correct the figures it read, and the AI hears about the correction', async ({ page }) => {
+  const errors = watchErrors(page);
+  const bodies: { contents: { role: string; parts: { inlineData?: { mimeType: string }; text?: string; functionResponse?: { response: { result: string } } }[] }[]; systemInstruction: { parts: { text: string }[] } }[] = [];
+  await page.route(/:generateContent$/, async (route) => {
+    const body = route.request().postDataJSON() as (typeof bodies)[number];
+    bodies.push(body);
+    if (bodies.length > 1) return route.fulfill({ json: { candidates: [{ content: { role: 'model', parts: [{ text: 'Thanks, noted the change.' }] } }] } });
+    const flock = /Active flocks:\n- ([^:]+):/.exec(body.systemInstruction.parts[0]!.text)?.[1];
+    return route.fulfill({ json: { candidates: [{ content: { role: 'model', parts: [
+      { text: 'From your logbook page:' },
+      { functionCall: { name: 'record_entries', args: { entries: [{ type: 'eggs', flock, eggs_collected: 123, eggs_broken: 3 }] } } },
+    ] } }] } });
+  });
+
+  await openDemo(page);
+  await page.evaluate(() => localStorage.setItem('farmledger.ai', JSON.stringify({
+    provider: 'gemini', models: { gemini: 'gemini-3.8-flash' }, keys: { gemini: 'AIza-test' }, available: { gemini: ['gemini-3.8-flash'] },
+  })));
+  await page.goto('/app/assistant');
+
+  // A 2x2 PNG, as a phone camera upload would arrive.
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg==', 'base64');
+  await page.locator('input[type=file]').setInputFiles({ name: 'logbook.png', mimeType: 'image/png', buffer: png });
+  await expect(page.getByRole('list', { name: 'Attached files' }).getByText('logbook.png')).toBeVisible();
+  await page.getByLabel('Message').fill('Log this page');
+  await page.getByRole('button', { name: 'Send' }).click();
+
+  await expect(page.getByText('123 eggs collected (3 broken)')).toBeVisible();
+  const sent = bodies[0]!.contents.at(-1)!.parts;
+  expect(sent[0]!.inlineData?.mimeType).toBe('image/jpeg');
+  expect(sent.at(-1)!.text).toBe('Log this page');
+
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await page.getByLabel('Eggs collected').fill('132');
+  await page.getByLabel('Broken').fill('40');
+  await page.getByLabel('Dirty').fill('100');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Broken and dirty eggs can’t be more than the eggs collected.')).toBeVisible();
+  await page.getByLabel('Dirty').fill('0');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('.proposal-head', { hasText: 'Saved with your corrections' })).toBeVisible();
+  await expect(page.getByText('132 eggs collected (40 broken)')).toBeVisible();
+
+  await page.getByLabel('Message').fill('ok');
+  await page.getByLabel('Message').press('Enter');
+  await expect(page.getByText('Thanks, noted the change.')).toBeVisible();
+  const told = bodies[1]!.contents.at(-1)!.parts.find((p) => p.functionResponse)!.functionResponse!.response.result;
+  expect(told).toContain('You proposed: 123 eggs collected (3 broken). Saved instead: 132 eggs collected (40 broken).');
+  expect(errors).toEqual([]);
+});

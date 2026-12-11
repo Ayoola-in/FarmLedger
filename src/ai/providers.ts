@@ -2,6 +2,7 @@
 // The key never reaches FarmLedger's server; it goes only to that provider.
 import Anthropic from '@anthropic-ai/sdk';
 import type { BetaContentBlockParam, BetaMessageParam } from '@anthropic-ai/sdk/resources/beta/messages/messages';
+import type { Attachment } from './attachments';
 import type { ToolSpec } from './entries';
 
 export type ProviderId = 'anthropic' | 'openai' | 'gemini';
@@ -51,10 +52,19 @@ export interface ToolCall { id: string; name: string; args: unknown }
 export interface ToolResult { id: string; name: string; content: string; isError?: boolean }
 export interface Reply { text: string; calls: ToolCall[] }
 
+export interface SendInput {
+  text?: string;
+  /** Photos and PDFs sent with the text. */
+  files?: Attachment[];
+  results?: ToolResult[];
+}
+
 export interface ChatSession {
   /** Sends results for the last tool calls and/or a new message. History only grows when the call succeeds. */
-  send(input: { text?: string; results?: ToolResult[] }, system: string): Promise<Reply>;
+  send(input: SendInput, system: string): Promise<Reply>;
 }
+
+const isImage = (f: Attachment) => f.mimeType.startsWith('image/');
 
 /** credit: no credit or quota left. rate: too many requests or the model is busy. */
 export type AiErrorKind = 'auth' | 'credit' | 'rate' | 'network' | 'model' | 'declined' | 'other';
@@ -111,9 +121,13 @@ function claudeSession(model: string, key: string, tools: ToolSpec[]): ChatSessi
   const client = claudeClient(key);
   let history: BetaMessageParam[] = [];
   return {
-    async send({ text, results = [] }, system) {
+    async send({ text, files = [], results = [] }, system) {
       const content: BetaContentBlockParam[] = [
         ...results.map((r): BetaContentBlockParam => ({ type: 'tool_result', tool_use_id: r.id, content: r.content, is_error: r.isError })),
+        // Files go before the words about them.
+        ...files.map((f): BetaContentBlockParam => (isImage(f)
+          ? { type: 'image', source: { type: 'base64', media_type: f.mimeType as 'image/jpeg', data: f.data } }
+          : { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: f.data }, title: f.name })),
         ...(text ? [{ type: 'text' as const, text }] : []),
       ];
       const messages: BetaMessageParam[] = [...history, { role: 'user', content }];
@@ -172,9 +186,14 @@ function parseArgs(raw: unknown): unknown {
 
 // ---------------------------------------------------------------- OpenAI
 
+type OpenAiPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string } }
+  | { type: 'file'; file: { filename: string; file_data: string } };
+
 interface OpenAiMessage {
   role: 'system' | 'user' | 'assistant' | 'tool';
-  content: string | null;
+  content: string | OpenAiPart[] | null;
   tool_calls?: { id: string; type: 'function'; function: { name: string; arguments: string } }[];
   tool_call_id?: string;
 }
@@ -182,11 +201,17 @@ interface OpenAiMessage {
 function openAiSession(model: string, key: string, tools: ToolSpec[]): ChatSession {
   let history: OpenAiMessage[] = [];
   return {
-    async send({ text, results = [] }, system) {
+    async send({ text, files = [], results = [] }, system) {
+      const parts: OpenAiPart[] = [
+        ...files.map((f): OpenAiPart => (isImage(f)
+          ? { type: 'image_url', image_url: { url: `data:${f.mimeType};base64,${f.data}` } }
+          : { type: 'file', file: { filename: f.name, file_data: `data:${f.mimeType};base64,${f.data}` } })),
+        ...(text ? [{ type: 'text' as const, text }] : []),
+      ];
       const messages: OpenAiMessage[] = [
         ...history,
         ...results.map((r): OpenAiMessage => ({ role: 'tool', tool_call_id: r.id, content: r.content })),
-        ...(text ? [{ role: 'user' as const, content: text }] : []),
+        ...(parts.length ? [{ role: 'user' as const, content: files.length ? parts : text as string }] : []),
       ];
       const data = await request<{ choices?: { message?: OpenAiMessage & { refusal?: string | null } }[] }>(
         'https://api.openai.com/v1/chat/completions',
@@ -206,7 +231,7 @@ function openAiSession(model: string, key: string, tools: ToolSpec[]): ChatSessi
       const calls = (message.tool_calls ?? []).filter((c) => c.type === 'function');
       history = [...messages, { role: 'assistant', content: message.content ?? null, ...(calls.length ? { tool_calls: calls } : {}) }];
       return {
-        text: (message.content ?? '').trim(),
+        text: (typeof message.content === 'string' ? message.content : '').trim(),
         calls: calls.map((c) => ({ id: c.id, name: c.function.name, args: parseArgs(c.function.arguments) })),
       };
     },
@@ -230,7 +255,7 @@ function geminiSession(model: string, key: string, tools: ToolSpec[]): ChatSessi
   let history: GeminiContent[] = [];
   let counter = 0;
   return {
-    async send({ text, results = [] }, system) {
+    async send({ text, files = [], results = [] }, system) {
       const parts: GeminiPart[] = [
         ...results.map((r): GeminiPart => ({
           functionResponse: {
@@ -239,6 +264,7 @@ function geminiSession(model: string, key: string, tools: ToolSpec[]): ChatSessi
             response: r.isError ? { error: r.content } : { result: r.content },
           },
         })),
+        ...files.map((f): GeminiPart => ({ inlineData: { mimeType: f.mimeType, data: f.data } })),
         ...(text ? [{ text }] : []),
       ];
       const contents: GeminiContent[] = [...history, { role: 'user', parts }];
