@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Customer, FarmRecords, Flock } from '../domain/types';
-import { checkEntries, describeEntry, recordTool, saveEntry, systemPrompt, type EntryContext } from './entries';
+import { checkEdits, checkEntries, describeEntry, editFields, entryValues, recordTool, saveEntry, systemPrompt, type EntryContext } from './entries';
 import { createSession } from './providers';
 
 const base = { farm_id: 'f', created_by: null, created_at: '', updated_at: '', deleted_at: null };
@@ -91,6 +91,60 @@ describe('checkEntries', () => {
   });
 });
 
+describe('correcting proposed entries', () => {
+  const customers: Customer[] = [{ ...base, id: 'c1', name: 'Mama Bisi', phone: null }];
+  const sales = [{ ...base, id: 's1', date: '2026-12-01', category: 'eggs' as const, description: null, quantity: 5, amount_kobo: 2_000_000, customer_id: 'c1', flock_id: null }];
+  const c = ctx({ customers, sales, flocks: [flock('a', 'Pen A'), flock('b', 'Pen B')] });
+  const all = [
+    { type: 'eggs', flock: 'Pen A', eggs_collected: 80, eggs_broken: 2, eggs_dirty: 1, date: '2026-12-10' },
+    { type: 'deaths', flock: 'Pen B', birds: 2, cause: 'heat' },
+    { type: 'feed_used', flock: 'Pen A', feed_type: 'Layers Mash', kg: 25 },
+    { type: 'feed_purchase', feed_type: 'Layers Mash', kg: 500, supplier: 'Olu', cost_naira: 180000.5 },
+    { type: 'treatment', flock: 'Pen A', treatment_kind: 'vaccine', product: 'Lasota', note: 'in water', cost_naira: 3000 },
+    { type: 'sale', sale_category: 'eggs', quantity: 10, amount_naira: 48000, paid_naira: 30000, customer: 'Tunde', note: 'market' },
+    { type: 'expense', expense_category: 'Transport', amount_naira: 5000, vendor: 'Driver', flock: 'Pen B' },
+    { type: 'flock', name: 'Pen C', breed: 'Isa Brown', birds: 500, age_days: 0, house: 'H3', supplier: 'Zartech', cost_naira: 450000 },
+    { type: 'payment', customer: 'Mama Bisi', amount_naira: 15000 },
+    { type: 'customer', name: 'Iya Ade', phone: '0803' },
+  ];
+
+  it('gives back the same entry when nothing is changed', () => {
+    const { entries, errors } = checkEntries({ entries: all }, c);
+    expect(errors).toEqual([]);
+    const again = checkEdits(entries.map((e) => ({ kind: e.kind, values: entryValues(e, c) })), c);
+    expect(again.errors.every((e) => e === undefined)).toBe(true);
+    expect(again.entries).toEqual(entries);
+  });
+
+  it('has a field for every value it fills in', () => {
+    const { entries } = checkEntries({ entries: all }, c);
+    for (const entry of entries) {
+      const keys = editFields(entry.kind, c).map((f) => f.key);
+      for (const [key, value] of Object.entries(entryValues(entry, c))) if (value) expect(keys, `${entry.kind}.${key}`).toContain(key);
+    }
+  });
+
+  it('applies the farmer’s corrections', () => {
+    const { entries } = checkEntries({ entries: [all[0]] }, c);
+    const values = { ...entryValues(entries[0]!, c), flock: 'Pen B', eggs_collected: '95' };
+    expect(checkEdits([{ kind: 'eggs', values }], c).entries[0]).toMatchObject({ flockId: 'b', collected: 95, broken: 2 });
+  });
+
+  it('explains problems on the entry they belong to', () => {
+    const { entries } = checkEntries({ entries: all.slice(0, 2) }, c);
+    const edits = entries.map((e) => ({ kind: e.kind, values: entryValues(e, c) }));
+    edits[1]!.values.birds = '0';
+    const { entries: saved, errors } = checkEdits(edits, c);
+    expect(saved).toEqual([]);
+    expect(errors[0]).toBeUndefined();
+    expect(errors[1]).toBe('Birds must be a whole number above 0.');
+  });
+
+  it('hides cost from workers', () => {
+    expect(editFields('feed_purchase', ctx({}, false)).map((f) => f.key)).not.toContain('cost_naira');
+  });
+});
+
 describe('saveEntry', () => {
   it('saves a sale with its new customer and payment, like the form', async () => {
     const calls: [string, Record<string, unknown>][] = [];
@@ -178,6 +232,56 @@ describe('provider sessions', () => {
     expect(second.headers.get('anthropic-beta')).toContain('server-side-fallback-2026-07-01');
     expect(second.body.messages[1]!.content.map((b) => b.type)).toEqual(['thinking', 'tool_use']);
     expect(second.body.messages[2]!.content.map((b) => b.type)).toEqual(['tool_result', 'text']);
+  });
+
+  describe('attachments', () => {
+    const photo = { name: 'book.jpg', mimeType: 'image/jpeg', data: 'AAAA' };
+    const pdf = { name: 'invoice.pdf', mimeType: 'application/pdf', data: 'BBBB' };
+
+    it('OpenAI: sends photos and PDFs as parts of the user message', async () => {
+      const bodies: { messages: { role: string; content: unknown }[] }[] = [];
+      vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+        bodies.push(JSON.parse(init.body as string));
+        return json({ choices: [{ message: { role: 'assistant', content: 'Got it.' } }] });
+      }));
+      await createSession('openai', 'gpt-test', 'sk', [tool]).send({ text: 'log this', files: [photo, pdf] }, 'sys');
+      expect(bodies[0]!.messages[1]!.content).toEqual([
+        { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,AAAA' } },
+        { type: 'file', file: { filename: 'invoice.pdf', file_data: 'data:application/pdf;base64,BBBB' } },
+        { type: 'text', text: 'log this' },
+      ]);
+    });
+
+    it('Gemini: sends files as inline data', async () => {
+      const bodies: { contents: { parts: unknown[] }[] }[] = [];
+      vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+        bodies.push(JSON.parse(init.body as string));
+        return json({ candidates: [{ content: { role: 'model', parts: [{ text: 'ok' }] } }] });
+      }));
+      await createSession('gemini', 'gemini-test', 'key', [tool]).send({ text: 'log this', files: [photo, pdf] }, 'sys');
+      expect(bodies[0]!.contents[0]!.parts).toEqual([
+        { inlineData: { mimeType: 'image/jpeg', data: 'AAAA' } },
+        { inlineData: { mimeType: 'application/pdf', data: 'BBBB' } },
+        { text: 'log this' },
+      ]);
+    });
+
+    it('Claude: sends image and document blocks before the text', async () => {
+      const bodies: { messages: { content: unknown[] }[] }[] = [];
+      vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+        bodies.push(JSON.parse(init.body as string));
+        return new Response(JSON.stringify({
+          id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-opus-5-5', stop_reason: 'end_turn', stop_sequence: null,
+          usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: 'text', text: 'ok' }],
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }));
+      await createSession('anthropic', 'claude-opus-5-5', 'sk-ant', [tool]).send({ text: 'log this', files: [photo, pdf] }, 'sys');
+      expect(bodies[0]!.messages[0]!.content).toEqual([
+        { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'AAAA' } },
+        { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: 'BBBB' }, title: 'invoice.pdf' },
+        { type: 'text', text: 'log this' },
+      ]);
+    });
   });
 
   it('turns a rejected key into a plain message and keeps history unchanged', async () => {

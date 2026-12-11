@@ -1,19 +1,26 @@
-import { ArrowSquareOut, CheckCircle, Gear, MagnifyingGlass, PaperPlaneRight, Sparkle, Trash, X } from '@phosphor-icons/react';
+import { ArrowSquareOut, CheckCircle, FilePdf, FileText, Gear, MagnifyingGlass, PaperPlaneRight, Paperclip, PencilSimple, Sparkle, Trash, X } from '@phosphor-icons/react';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { checkEntries, describeEntry, recordTool, saveEntry, systemPrompt, TOOL_NAME, type Entry, type EntryContext } from '../ai/entries';
+import { ACCEPT, AttachmentError, MAX_FILES, messageText, prepare, type Attachment, type AttachmentKind, type Prepared } from '../ai/attachments';
+import { checkEdits, checkEntries, describeEntry, editFields, entryValues, recordTool, saveEntry, systemPrompt, TOOL_NAME, type EditField, type EditValues, type Entry, type EntryContext } from '../ai/entries';
 import { fallbackModel, modelLabel, modelOptions, modelTag } from '../ai/models';
-import { AiError, createSession, FALLBACK_KINDS, listModels, PROVIDER_IDS, PROVIDERS, type ChatSession, type ProviderId, type Reply, type ToolResult } from '../ai/providers';
+import { AiError, createSession, FALLBACK_KINDS, listModels, PROVIDER_IDS, PROVIDERS, type ChatSession, type ProviderId, type Reply, type SendInput, type ToolResult } from '../ai/providers';
 import { REPORT_TOOL, reportTool, runReport } from '../ai/reports';
 import { loadAiSettings, saveAiSettings, type AiSettings } from '../ai/settings';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useFarm } from '../ui/farm';
-import { Field, PageHead, useToast } from '../ui/kit';
+import { Field, PageHead, SelectField, useToast } from '../ui/kit';
 import { RichText } from '../ui/RichText';
 
+/** A file as shown in the chat once sent. */
+interface SentFile { name: string; kind: AttachmentKind; preview?: string }
+
 type Item =
-  | { id: number; role: 'user' | 'assistant' | 'note' | 'lookup'; text: string }
+  | { id: number; role: 'user'; text: string; files?: SentFile[] }
+  | { id: number; role: 'assistant' | 'note' | 'lookup'; text: string }
   | { id: number; role: 'error'; text: string; link?: { href: string; label: string } }
-  | { id: number; role: 'proposal'; callId: string; session: number; entries: Entry[]; status: 'pending' | 'saving' | 'saved' | 'discarded' | 'skipped' | 'failed'; error?: string };
+  | { id: number; role: 'proposal'; callId: string; session: number; entries: Entry[]; status: 'pending' | 'saving' | 'saved' | 'discarded' | 'skipped' | 'failed'; error?: string;
+      /** What the AI first proposed, kept once the farmer corrects it. */
+      original?: string };
 
 type Proposal = Extract<Item, { role: 'proposal' }>;
 type NewItem = Item extends infer T ? (T extends Item ? Omit<T, 'id'> : never) : never;
@@ -35,6 +42,10 @@ export default function Assistant() {
   const [showSetup, setShowSetup] = useState(() => !settings.keys[settings.provider]);
   const [items, setItemsState] = useState<Item[]>(memory.items);
   const [draft, setDraft] = useState('');
+  const [attached, setAttached] = useState<Prepared[]>([]);
+  const [reading, setReading] = useState(false);
+  const [attachError, setAttachError] = useState<string>();
+  const fileInput = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
 
@@ -125,7 +136,7 @@ export default function Assistant() {
     return now.length ? now : null;
   }
 
-  async function run(text: string) {
+  async function run(text: string, files: Attachment[] = []) {
     let results: ToolResult[] = [...memory.waiting];
     // A new message instead of Save means those entries were not saved.
     for (const p of openProposals()) {
@@ -143,7 +154,7 @@ export default function Assistant() {
         let answered = false;
         try {
           const chat = session();
-          let input: { text?: string; results?: ToolResult[] } = { text, results };
+          let input: SendInput = { text, files, results };
           // A few rounds lets the AI fix entries the app rejected, without looping forever.
           for (let round = 0; round < 6; round += 1) {
             const reply = await chat.send(input, systemPrompt(ctxRef.current));
@@ -196,10 +207,14 @@ export default function Assistant() {
   async function send(e?: FormEvent) {
     e?.preventDefault();
     const text = draft.trim();
-    if (!text || busy) return;
+    if ((!text && !attached.length) || busy || reading) return;
     if (!key) { setShowSetup(true); return; }
+    const files = attached;
     setDraft('');
-    await sendText(text);
+    setAttached([]);
+    setAttachError(undefined);
+    add({ role: 'user', text, ...(files.length ? { files: files.map((f) => ({ name: f.name, kind: f.kind, ...(f.kind === 'image' ? { preview: f.preview } : {}) })) } : {}) });
+    await run(messageText(text, files), files.flatMap((f) => (f.kind === 'text' ? [] : [f.file])));
   }
 
   async function sendText(text: string) {
@@ -207,22 +222,45 @@ export default function Assistant() {
     await run(text);
   }
 
-  async function saveProposal(p: Proposal) {
-    updateProposal(p.id, { status: 'saving', error: undefined });
+  async function attach(list: FileList | null) {
+    const picked = [...(list ?? [])];
+    if (fileInput.current) fileInput.current.value = '';
+    if (!picked.length) return;
+    const room = MAX_FILES - attached.length;
+    setAttachError(picked.length > room ? `You can attach up to ${MAX_FILES} files to one message.` : undefined);
+    setReading(true);
+    const ready: Prepared[] = [];
+    for (const file of picked.slice(0, Math.max(0, room))) {
+      try {
+        ready.push(await prepare(file));
+      } catch (error) {
+        setAttachError(error instanceof AttachmentError ? error.message : `Couldn’t read ${file.name}.`);
+      }
+    }
+    setAttached((now) => [...now, ...ready].slice(0, MAX_FILES));
+    setReading(false);
+  }
+
+  /** Saves the entries on a card, as the AI proposed them or as the farmer corrected them. */
+  async function saveProposal(p: Proposal, corrected?: Entry[]) {
+    const entries = corrected ?? p.entries;
+    const original = p.original ?? (corrected ? p.entries.map((x) => describeEntry(x, ctx).title).join('; ') : undefined);
+    updateProposal(p.id, { status: 'saving', error: undefined, entries, original });
     let saved = 0;
     try {
-      for (const entry of p.entries) {
+      for (const entry of entries) {
         await saveEntry(entry, farm.save as never, farm.canManage);
         saved += 1;
       }
       updateProposal(p.id, { status: 'saved' });
-      toast.show(p.entries.length === 1 ? 'Saved' : `Saved ${p.entries.length} records`);
-      answer(p, `Saved: ${p.entries.map((x) => describeEntry(x, ctx).title).join('; ')}.`);
+      toast.show(entries.length === 1 ? 'Saved' : `Saved ${entries.length} records`);
+      const after = entries.map((x) => describeEntry(x, ctx).title).join('; ');
+      answer(p, original ? `The farmer corrected your entries before saving. You proposed: ${original}. Saved instead: ${after}.` : `Saved: ${after}.`);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Couldn’t save.';
       // Saved entries can't be saved twice, so only the rest stay on the card.
-      updateProposal(p.id, { status: 'failed', error: message, entries: p.entries.slice(saved) });
-      if (saved) answer(p, `Saved the first ${saved} entries; the rest failed: ${message}`);
+      updateProposal(p.id, { status: 'failed', error: message, entries: entries.slice(saved) });
+      if (saved) answer(p, `Saved the first ${saved} entries${original ? ' (after the farmer corrected them)' : ''}; the rest failed: ${message}`);
     }
   }
 
@@ -274,18 +312,19 @@ export default function Assistant() {
             <div className="chat-empty">
               <span className="quick-icon" aria-hidden="true"><Sparkle size={24} /></span>
               <h3>Tell me what happened, or ask me anything</h3>
-              <p className="muted small">Write it the way you’d say it. I’ll fill in records (shown to you before anything is saved), add flocks and customers, and answer questions about eggs, feed{farm.canManage ? ', expenses and profit' : ' and deaths'}.</p>
+              <p className="muted small">Write it the way you’d say it. I’ll fill in records (shown to you before anything is saved), add flocks and customers, and answer questions about eggs, feed{farm.canManage ? ', expenses and profit' : ' and deaths'}. You can also attach a photo of your logbook, a receipt or a PDF.</p>
               <div className="chat-examples">
                 {examples.map((ex) => <button key={ex} type="button" className="chip" onClick={() => setDraft(ex)}>{ex}</button>)}
               </div>
             </div>
           )}
           {items.map((item) => {
-            if (item.role === 'proposal') return <ProposalCard key={item.id} item={item} ctx={ctx} onSave={() => void saveProposal(item)} onDiscard={() => discard(item)} />;
+            if (item.role === 'proposal') return <ProposalCard key={item.id} item={item} ctx={ctx} onSave={(corrected) => void saveProposal(item, corrected)} onDiscard={() => discard(item)} />;
             if (item.role === 'note') return <p key={item.id} className="chat-note">{item.text}</p>;
             if (item.role === 'lookup') return <p key={item.id} className="chat-lookup"><MagnifyingGlass size={14} />{item.text}</p>;
             return (
               <div key={item.id} className={`bubble bubble-${item.role}`}>
+                {item.role === 'user' && item.files && <SentFiles files={item.files} />}
                 {item.role === 'assistant' ? <RichText text={item.text} /> : item.text}
                 {item.role === 'error' && item.link && <a className="bubble-link" href={item.link.href} target="_blank" rel="noreferrer"><ArrowSquareOut size={15} />{item.link.label}</a>}
               </div>
@@ -295,6 +334,25 @@ export default function Assistant() {
           <div ref={endRef} />
         </div>
         <form className="chat-compose" onSubmit={(e) => void send(e)}>
+          {(attached.length > 0 || reading || attachError) && (
+            <div className="compose-files">
+              {attached.length > 0 && (
+                <ul className="file-chips" aria-label="Attached files">
+                  {attached.map((f, i) => (
+                    <li key={`${f.name}-${i}`} className="file-chip">
+                      <FileThumb kind={f.kind} preview={f.kind === 'image' ? f.preview : undefined} />
+                      <span className="file-chip-name">{f.name}</span>
+                      <button type="button" className="file-chip-remove" aria-label={`Remove ${f.name}`} onClick={() => setAttached((now) => now.filter((_, j) => j !== i))}><X size={14} /></button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {reading && <p className="muted small" role="status">Reading file…</p>}
+              {attachError && <p className="field-error" role="alert">{attachError}</p>}
+            </div>
+          )}
+          <input ref={fileInput} type="file" accept={ACCEPT} multiple hidden onChange={(e) => void attach(e.target.files)} />
+          <button type="button" className="btn btn-ghost btn-icon" aria-label="Attach a photo or file" title="Attach a photo, PDF or CSV" disabled={!key || attached.length >= MAX_FILES} onClick={() => fileInput.current?.click()}><Paperclip size={21} /></button>
           <label htmlFor="chat-input" className="sr-only">Message</label>
           <textarea
             id="chat-input"
@@ -305,20 +363,60 @@ export default function Assistant() {
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={onKeyDown}
           />
-          <button type="submit" className="btn btn-primary btn-icon" aria-label="Send" disabled={busy || !draft.trim()}><PaperPlaneRight size={20} weight="fill" /></button>
+          <button type="submit" className="btn btn-primary btn-icon" aria-label="Send" disabled={busy || reading || (!draft.trim() && !attached.length)}><PaperPlaneRight size={20} weight="fill" /></button>
         </form>
       </section>
     </div>
   );
 }
 
-function ProposalCard({ item, ctx, onSave, onDiscard }: { item: Proposal; ctx: EntryContext; onSave: () => void; onDiscard: () => void }) {
+function ProposalCard({ item, ctx, onSave, onDiscard }: { item: Proposal; ctx: EntryContext; onSave: (corrected?: Entry[]) => void; onDiscard: () => void }) {
   const open = item.status === 'pending' || item.status === 'failed' || item.status === 'saving';
   const warnings = item.entries.flatMap((e) => ('warning' in e && e.warning ? [e.warning] : []));
+  const [editing, setEditing] = useState<EditValues[] | null>(null);
+  const [errors, setErrors] = useState<(string | undefined)[]>([]);
+
+  const startEditing = () => { setErrors([]); setEditing(item.entries.map((e) => entryValues(e, ctx))); };
+  const change = (i: number, key: string, value: string) =>
+    setEditing((now) => now && now.map((v, j) => (j === i ? { ...v, [key]: value } : v)));
+
+  function saveEdits(e: FormEvent) {
+    e.preventDefault();
+    if (!editing) return;
+    const result = checkEdits(item.entries.map((entry, i) => ({ kind: entry.kind, values: editing[i] as EditValues })), ctx);
+    setErrors(result.errors);
+    if (!result.entries.length) return;
+    setEditing(null);
+    onSave(result.entries);
+  }
+
+  if (editing && open) {
+    return (
+      <form className="proposal proposal-editing" onSubmit={saveEdits} aria-label="Correct the entries">
+        <div className="proposal-head small"><PencilSimple size={16} />Correct anything that’s wrong, then save</div>
+        {item.entries.map((entry, i) => (
+          <fieldset key={i} className="proposal-edit">
+            <legend>{describeEntry(entry, ctx).title}</legend>
+            <div className="field-row">
+              {editFields(entry.kind, ctx).map((field) => (
+                <EditInput key={field.key} field={field} value={editing[i]?.[field.key] ?? ''} today={ctx.today} onChange={(v) => change(i, field.key, v)} />
+              ))}
+            </div>
+            {errors[i] && <p className="field-error" role="alert">{errors[i]}</p>}
+          </fieldset>
+        ))}
+        <div className="row">
+          <button type="submit" className="btn btn-primary btn-sm" disabled={item.status === 'saving'}><CheckCircle size={17} />Save</button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing(null)}>Cancel</button>
+        </div>
+      </form>
+    );
+  }
+
   return (
     <div className={`proposal ${open ? '' : 'proposal-done'}`}>
       <div className="proposal-head small">
-        {item.status === 'saved' ? <><CheckCircle size={16} weight="fill" className="pos" />Saved</>
+        {item.status === 'saved' ? <><CheckCircle size={16} weight="fill" className="pos" />Saved{item.original ? ' with your corrections' : ''}</>
           : item.status === 'discarded' ? <><X size={16} />Discarded</>
           : item.status === 'skipped' ? 'Not saved'
           : `Ready to save · ${item.entries.length} ${item.entries.length === 1 ? 'record' : 'records'}`}
@@ -333,11 +431,48 @@ function ProposalCard({ item, ctx, onSave, onDiscard }: { item: Proposal; ctx: E
       {item.error && <p className="field-error">{item.error}</p>}
       {open && (
         <div className="row">
-          <button type="button" className="btn btn-primary btn-sm" disabled={item.status === 'saving'} onClick={onSave}><CheckCircle size={17} />{item.status === 'failed' ? 'Try again' : 'Save'}</button>
+          <button type="button" className="btn btn-primary btn-sm" disabled={item.status === 'saving'} onClick={() => onSave()}><CheckCircle size={17} />{item.status === 'failed' ? 'Try again' : 'Save'}</button>
+          <button type="button" className="btn btn-sm" disabled={item.status === 'saving'} onClick={startEditing}><PencilSimple size={17} />Edit</button>
           <button type="button" className="btn btn-ghost btn-sm" disabled={item.status === 'saving'} onClick={onDiscard}>Discard</button>
         </div>
       )}
     </div>
+  );
+}
+
+function EditInput({ field, value, today, onChange }: { field: EditField; value: string; today: string; onChange: (v: string) => void }) {
+  if (field.input === 'select') {
+    const options = field.options ?? [];
+    // Keeps a value the AI chose that isn't in the list, such as a new expense category.
+    const all = value && !options.some((o) => o.value === value) ? [{ value, label: value }, ...options]
+      : !value && !options.some((o) => o.value === '') ? [{ value: '', label: 'Choose…' }, ...options]
+      : options;
+    return <SelectField label={field.label} value={value} onChange={onChange} options={all} />;
+  }
+  const props = {
+    date: { type: 'date', max: today },
+    text: { type: 'text' },
+    count: { type: 'text', inputMode: 'numeric' as const, autoComplete: 'off' },
+    decimal: { type: 'text', inputMode: 'decimal' as const, autoComplete: 'off' },
+    money: { type: 'text', inputMode: 'decimal' as const, autoComplete: 'off', prefix: '₦' },
+  }[field.input];
+  return <Field label={field.label} value={value} onChange={onChange} {...props} />;
+}
+
+function FileThumb({ kind, preview }: { kind: AttachmentKind; preview?: string }) {
+  if (preview) return <img className="file-thumb" src={preview} alt="" />;
+  return <span className="file-thumb file-thumb-icon" aria-hidden="true">{kind === 'pdf' ? <FilePdf size={20} /> : <FileText size={20} />}</span>;
+}
+
+function SentFiles({ files }: { files: SentFile[] }) {
+  return (
+    <ul className="sent-files" aria-label="Attached files">
+      {files.map((f, i) => (
+        <li key={`${f.name}-${i}`} className={f.preview ? 'sent-photo' : 'sent-file'}>
+          {f.preview ? <img src={f.preview} alt={f.name} /> : <><FileThumb kind={f.kind} /><span>{f.name}</span></>}
+        </li>
+      ))}
+    </ul>
   );
 }
 

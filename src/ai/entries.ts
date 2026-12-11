@@ -4,7 +4,7 @@
 import { addDays, daysBetween, formatDay } from '../domain/dates';
 import { checkEggEntry } from '../domain/health';
 import { birdsAlive, feedStock, saleBalance } from '../domain/metrics';
-import { formatMoney, parseNaira } from '../domain/money';
+import { formatMoney, koboToInput, parseNaira } from '../domain/money';
 import type { Day, FarmRecords, Flock, SaleCategory } from '../domain/types';
 
 export const TOOL_NAME = 'record_entries';
@@ -391,6 +391,105 @@ export function describeEntry(entry: Entry, ctx: Pick<EntryContext, 'records' | 
   }
 }
 
+// ---------------------------------------------------------------- correcting
+
+/** One editable value on a proposed entry. `key` is the tool argument it feeds. */
+export interface EditField {
+  key: string;
+  label: string;
+  input: 'date' | 'text' | 'count' | 'decimal' | 'money' | 'select';
+  options?: { value: string; label: string }[];
+}
+
+/** Values the farmer can correct, keyed like the AI's tool arguments. */
+export type EditValues = Record<string, string>;
+
+const str = (v: string | number | null | undefined) => (v === null || v === undefined ? '' : String(v));
+const naira = (k: number | null) => (k === null ? '' : koboToInput(k));
+
+/** The fields shown when the farmer corrects an entry, in order. */
+export function editFields(kind: Entry['kind'], ctx: Pick<EntryContext, 'records' | 'canManage'>): EditField[] {
+  const flocks = activeFlocks(ctx.records).map((f) => ({ value: f.name, label: f.name }));
+  const date: EditField = { key: 'date', label: 'Date', input: 'date' };
+  const flock: EditField = { key: 'flock', label: 'Flock', input: 'select', options: flocks };
+  const optionalFlock: EditField = { ...flock, options: [{ value: '', label: 'No flock' }, ...flocks] };
+  const feeds = knownFeedTypes(ctx.records).map((f) => ({ value: f, label: f }));
+  const cost: EditField[] = ctx.canManage ? [{ key: 'cost_naira', label: 'Cost', input: 'money' }] : [];
+  switch (kind) {
+    case 'eggs':
+      return [date, flock, { key: 'eggs_collected', label: 'Eggs collected', input: 'count' }, { key: 'eggs_broken', label: 'Broken', input: 'count' }, { key: 'eggs_dirty', label: 'Dirty', input: 'count' }];
+    case 'deaths':
+      return [date, flock, { key: 'birds', label: 'Birds died', input: 'count' }, { key: 'cause', label: 'Cause', input: 'text' }];
+    case 'feed_used':
+      return [date, flock, { key: 'feed_type', label: 'Feed', input: 'select', options: feeds }, { key: 'kg', label: 'Kg used', input: 'decimal' }];
+    case 'feed_purchase':
+      return [date, { key: 'feed_type', label: 'Feed', input: 'text' }, { key: 'kg', label: 'Kg bought', input: 'decimal' }, { key: 'supplier', label: 'Supplier', input: 'text' }, ...cost];
+    case 'treatment':
+      return [date, flock, { key: 'treatment_kind', label: 'Type', input: 'select', options: [{ value: 'vaccine', label: 'Vaccine' }, { value: 'medication', label: 'Medication' }] },
+        { key: 'product', label: 'Product', input: 'text' }, { key: 'note', label: 'Notes', input: 'text' }, ...cost];
+    case 'sale':
+      return [date, { key: 'sale_category', label: 'What was sold', input: 'select', options: SALE_CATEGORIES.map((c) => ({ value: c, label: titleCase(c) })) },
+        { key: 'quantity', label: 'Quantity', input: 'decimal' }, { key: 'amount_naira', label: 'Total charged', input: 'money' }, { key: 'paid_naira', label: 'Paid so far', input: 'money' },
+        { key: 'customer', label: 'Customer', input: 'text' }, optionalFlock, { key: 'note', label: 'Note', input: 'text' }];
+    case 'expense':
+      return [date, { key: 'expense_category', label: 'Category', input: 'select', options: EXPENSE_CATEGORIES.map((c) => ({ value: c, label: c })) },
+        { key: 'amount_naira', label: 'Amount', input: 'money' }, { key: 'vendor', label: 'Paid to', input: 'text' }, optionalFlock, { key: 'note', label: 'Note', input: 'text' }];
+    case 'flock':
+      return [date, { key: 'name', label: 'Flock name', input: 'text' }, { key: 'breed', label: 'Breed', input: 'text' }, { key: 'birds', label: 'Birds', input: 'count' },
+        { key: 'age_days', label: 'Age on arrival (days)', input: 'count' }, { key: 'house', label: 'House', input: 'text' }, { key: 'supplier', label: 'Bought from', input: 'text' }, ...cost];
+    case 'payment':
+      return [date, { key: 'customer', label: 'Customer', input: 'text' }, { key: 'amount_naira', label: 'Amount paid', input: 'money' }];
+    case 'customer':
+      return [{ key: 'name', label: 'Name', input: 'text' }, { key: 'phone', label: 'Phone', input: 'text' }];
+  }
+}
+
+/** Turns a checked entry back into the values the farmer edits. */
+export function entryValues(entry: Entry, ctx: Pick<EntryContext, 'records'>): EditValues {
+  const flock = (id: string | null) => (id ? flockName(id, ctx.records) : '');
+  switch (entry.kind) {
+    case 'eggs':
+      return { date: entry.date, flock: flock(entry.flockId), eggs_collected: str(entry.collected), eggs_broken: str(entry.broken), eggs_dirty: str(entry.dirty) };
+    case 'deaths':
+      return { date: entry.date, flock: flock(entry.flockId), birds: str(entry.quantity), cause: str(entry.cause) };
+    case 'feed_used':
+      return { date: entry.date, flock: flock(entry.flockId), feed_type: entry.feedType, kg: str(entry.kg) };
+    case 'feed_purchase':
+      return { date: entry.date, feed_type: entry.feedType, kg: str(entry.kg), supplier: str(entry.supplier), cost_naira: naira(entry.costKobo) };
+    case 'treatment':
+      return { date: entry.date, flock: flock(entry.flockId), treatment_kind: entry.healthKind, product: entry.product, note: str(entry.notes), cost_naira: naira(entry.costKobo) };
+    case 'sale':
+      return {
+        date: entry.date, sale_category: entry.category, quantity: str(entry.quantity), amount_naira: naira(entry.amountKobo), paid_naira: naira(entry.paidKobo),
+        customer: entry.newCustomer ?? ctx.records.customers.find((c) => c.id === entry.customerId)?.name ?? '', flock: flock(entry.flockId), note: str(entry.description),
+      };
+    case 'expense':
+      return { date: entry.date, expense_category: entry.category, amount_naira: naira(entry.amountKobo), vendor: str(entry.vendor), flock: flock(entry.flockId), note: str(entry.description) };
+    case 'flock':
+      return { date: entry.date, name: entry.name, breed: entry.breed, birds: str(entry.quantity), age_days: str(entry.ageDays), house: str(entry.house), supplier: str(entry.source), cost_naira: naira(entry.costKobo) };
+    case 'payment':
+      return { date: entry.date, customer: entry.customerName, amount_naira: naira(entry.totalKobo) };
+    case 'customer':
+      return { name: entry.name, phone: str(entry.phone) };
+  }
+}
+
+/**
+ * Checks the farmer's corrections with the same rules as the AI's answers.
+ * Problems come back per entry, worded for the farmer.
+ */
+export function checkEdits(edits: { kind: Entry['kind']; values: EditValues }[], ctx: EntryContext): { entries: Entry[]; errors: (string | undefined)[] } {
+  const errors: (string | undefined)[] = edits.map(() => undefined);
+  const { entries, errors: found } = checkEntries({ entries: edits.map((e) => ({ ...e.values, type: e.kind })) }, ctx);
+  for (const message of found) {
+    const match = /^Entry (\d+) \([^)]*\): (.*)$/.exec(message);
+    const i = match ? Number(match[1]) - 1 : 0;
+    const text = match?.[2] ?? message;
+    errors[i] = text.charAt(0).toUpperCase() + text.slice(1);
+  }
+  return { entries: found.length ? [] : entries, errors };
+}
+
 // ---------------------------------------------------------------- saving
 
 type SaveFn = (table: string, draft: Record<string, unknown>, options?: Record<string, unknown>) => Promise<{ id: string }>;
@@ -488,6 +587,8 @@ export function systemPrompt(ctx: EntryContext): string {
     '- The app then shows the entries to the farmer with Save and Discard buttons. Nothing is saved until they tap Save, and the tool result tells you what happened. Never say something is saved before that.',
     '- If something needed is missing or unclear (for example which flock when there are several, or the number of eggs), ask one short question instead of guessing. Never make up numbers.',
     '- If the tool result reports a problem, fix the entry if you can, otherwise ask the farmer.',
+    `- The farmer may attach photos, PDFs or text files: a page from their logbook, a receipt or invoice, a list of sales, a photo of their birds. Read them carefully. If they hold records, propose them with ${TOOL_NAME} like typed ones, and mention any figure you couldn't read clearly instead of guessing it. For photos of sick or dead birds, say what you can see and suggest calling a vet; never give a firm diagnosis.`,
+    '- The farmer can correct your proposed entries before saving. The tool result then says what they changed; take it as the right figures from then on.',
     '- You can add new records and look things up. To change, delete or close an existing record, tell the farmer where to do it in the app.',
     '- Reply in a few plain words, in the same language and style the farmer uses (English or Pidgin).',
     '- Formatting: plain sentences. You may use **bold** for a key figure and "- " lists for several items, nothing else: no headings, tables, HTML or code blocks.',
