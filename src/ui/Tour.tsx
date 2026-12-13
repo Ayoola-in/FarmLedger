@@ -187,6 +187,8 @@ function TourOverlay({ steps, index, onIndex, onFinish, context }: {
   const target = useRef<HTMLElement | null>(null);
   /** The screen the tour last brought the person to. */
   const arrived = useRef<string | null>(null);
+  /** Whether the tour has added its one history entry yet. */
+  const pushed = useRef(false);
   const card = useRef<HTMLDivElement>(null);
   const primary = useRef<HTMLButtonElement>(null);
   const mobile = viewport.w < 640;
@@ -204,8 +206,10 @@ function TourOverlay({ steps, index, onIndex, onFinish, context }: {
         return;
       }
       // One history entry for the whole tour: Back returns to where it was
-      // started rather than walking through every screen it showed.
-      navigate(step.route, { replace: arrived.current !== null });
+      // started rather than walking through every screen it showed. The flag
+      // covers a step change that lands before the first screen has drawn.
+      navigate(step.route, { replace: pushed.current || arrived.current !== null });
+      pushed.current = true;
       return;
     }
     arrived.current = step.route ?? location.pathname;

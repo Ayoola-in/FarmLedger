@@ -563,8 +563,9 @@ test('assistant: ask from Today, it looks up the profit and answers from the far
   await page.goto('/');
   await page.getByRole('button', { name: 'Try the demo farm' }).click();
   await page.waitForURL('**/app');
-  // Connect once, then come back to Today.
-  await page.getByRole('link', { name: 'Ask AI' }).click();
+  // Connect once, then come back to Today. The assistant is in the sidebar on
+  // desktop and behind the Ask AI button in the top bar on phones.
+  await page.getByRole('link', { name: /^(Ask AI|Assistant)$/ }).first().click();
   await page.getByRole('radio', { name: 'Gemini' }).click();
   await page.getByLabel('Gemini API key').fill('AIza-test');
   await page.getByRole('button', { name: 'Connect' }).click();

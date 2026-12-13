@@ -191,11 +191,23 @@ export const MoneyField = (props: FieldProps) => <Field type="text" inputMode="d
 
 // ---------------------------------------------------------------- display
 
-export function Tile({ label, value, note, tone }: { label: string; value: ReactNode; note?: ReactNode; tone?: 'pos' | 'neg' }) {
+export interface Delta {
+  /** Shown as written, e.g. "+12%" or "−3 pts". */
+  text: string;
+  /** Whether the change is good news, bad news, or neither. */
+  tone?: 'good' | 'bad';
+  /** Read out in place of the text, e.g. "up 12% on yesterday". */
+  label: string;
+}
+
+export function Tile({ label, value, note, tone, delta }: { label: string; value: ReactNode; note?: ReactNode; tone?: 'pos' | 'neg'; delta?: Delta }) {
   return (
     <div className="card tile">
       <div className="tile-label">{label}</div>
-      <div className={`tile-value ${tone ?? ''}`}>{value}</div>
+      <div className="tile-figure">
+        <div className={`tile-value ${tone ?? ''}`} title={typeof value === 'string' ? value : undefined}>{value}</div>
+        {delta && <span className={`delta ${delta.tone ?? ''}`}><span aria-hidden="true">{delta.text}</span><span className="sr-only">{delta.label}</span></span>}
+      </div>
       {note && <div className="tile-note">{note}</div>}
     </div>
   );
