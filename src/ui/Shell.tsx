@@ -1,6 +1,6 @@
 import {
   ArrowsClockwise, Bird, ChartLineUp, CheckCircle, CloudSlash, CurrencyCircleDollar, Egg, FirstAidKit, Gear, Grains, House,
-  List, Plus, HeartBreak, Question, Sparkle, WarningCircle,
+  List, Plus, HeartBreak, Question, Sparkle, WarningCircle, type Icon,
 } from '@phosphor-icons/react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useState, useSyncExternalStore, type ReactNode } from 'react';
@@ -9,22 +9,27 @@ import { db } from '../data/db';
 import { useSession } from '../data/session';
 import { syncStatus } from '../data/syncController';
 import { useFarm } from './farm';
-import { AskFab } from './AskAi';
 import { useForms } from './forms';
 import { Sheet } from './kit';
 import { NotificationBell } from './Notifications';
 import { useTour } from './Tour';
 
-const NAV = [
-  { to: '/app', label: 'Today', icon: House, end: true },
-  { to: '/app/assistant', label: 'Assistant', icon: Sparkle },
-  { to: '/app/flocks', label: 'Flocks', icon: Bird },
-  { to: '/app/eggs', label: 'Eggs', icon: Egg },
-  { to: '/app/feed', label: 'Feed', icon: Grains },
-  { to: '/app/health', label: 'Health', icon: FirstAidKit },
-  { to: '/app/finance', label: 'Finance', icon: CurrencyCircleDollar, managers: true },
-  { to: '/app/reports', label: 'Reports', icon: ChartLineUp, managers: true },
-  { to: '/app/settings', label: 'Settings', icon: Gear },
+type Group = 'farm' | 'business' | 'tools';
+const NAV: { to: string; label: string; icon: Icon; end?: boolean; managers?: boolean; group: Group }[] = [
+  { to: '/app', label: 'Today', icon: House, end: true, group: 'farm' },
+  { to: '/app/flocks', label: 'Flocks', icon: Bird, group: 'farm' },
+  { to: '/app/eggs', label: 'Eggs', icon: Egg, group: 'farm' },
+  { to: '/app/feed', label: 'Feed', icon: Grains, group: 'farm' },
+  { to: '/app/health', label: 'Health', icon: FirstAidKit, group: 'farm' },
+  { to: '/app/finance', label: 'Finance', icon: CurrencyCircleDollar, managers: true, group: 'business' },
+  { to: '/app/reports', label: 'Reports', icon: ChartLineUp, managers: true, group: 'business' },
+  { to: '/app/assistant', label: 'Assistant', icon: Sparkle, group: 'tools' },
+  { to: '/app/settings', label: 'Settings', icon: Gear, group: 'tools' },
+];
+const GROUPS: { id: Group; label: string }[] = [
+  { id: 'farm', label: 'Farm' },
+  { id: 'business', label: 'Business' },
+  { id: 'tools', label: 'Workspace' },
 ];
 
 /** Always says plainly whether this person's records are safe. */
@@ -82,7 +87,7 @@ export function QuickButton({ icon, label, onClick }: { icon: ReactNode; label: 
   return <button type="button" className="quick" onClick={onClick}><span className="quick-icon" aria-hidden="true">{icon}</span>{label}</button>;
 }
 
-function MoreSheet({ onClose, items }: { onClose: () => void; items: typeof NAV }) {
+function MoreSheet({ onClose, items, onTour }: { onClose: () => void; items: typeof NAV; onTour: () => void }) {
   return (
     <Sheet title="More" onClose={onClose}>
       <div className="sheet-body">
@@ -95,6 +100,7 @@ function MoreSheet({ onClose, items }: { onClose: () => void; items: typeof NAV 
             </li>
           ))}
         </ul>
+        <button type="button" className="btn btn-ghost tour-link" onClick={() => { onClose(); onTour(); }}><Question size={18} />Take the tour</button>
       </div>
     </Sheet>
   );
@@ -118,21 +124,31 @@ export function Shell({ children }: { children: ReactNode }) {
     <div className="shell">
       <nav className="sidebar" aria-label="Main">
         <div className="sidebar-head">
-          <Link to="/app" className="brand"><img src="/logo-mark.webp" alt="" width="36" height="36" />FarmLedger</Link>
+          <Link to="/app" className="brand"><img src="/logo-mark.webp" alt="" width="32" height="32" />FarmLedger</Link>
           <NotificationBell placement="side" />
         </div>
-        <ul className="nav-list" data-tour="nav">
-          {items.map(({ to, label, icon: Icon, end }) => (
-            <li key={to}>
-              <NavLink to={to} end={end} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
-                <Icon size={21} />{label}
-              </NavLink>
-            </li>
-          ))}
-        </ul>
+        <button type="button" className="btn btn-primary sidebar-log" data-tour="quick-log" onClick={() => setQuickOpen(true)}><Plus size={17} weight="bold" />Quick log</button>
+        <div data-tour="nav">
+          {GROUPS.map((group) => {
+            const links = items.filter((n) => n.group === group.id);
+            if (links.length === 0) return null;
+            return (
+              <div className="nav-group" key={group.id}>
+                <div className="eyebrow" aria-hidden="true">{group.label}</div>
+                <ul className="nav-list">
+                  {links.map(({ to, label, icon: Icon, end }) => (
+                    <li key={to}>
+                      <NavLink to={to} end={end} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
+                        {({ isActive }) => <><Icon size={19} weight={isActive ? 'fill' : 'regular'} />{label}</>}
+                      </NavLink>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            );
+          })}
+        </div>
         <div className="sidebar-foot">
-          <Link to="/app/assistant" className="btn btn-ask"><Sparkle size={18} weight="fill" />Ask the assistant</Link>
-          <button type="button" className="btn btn-primary" data-tour="quick-log" onClick={() => setQuickOpen(true)}><Plus size={18} weight="bold" />Quick log</button>
           <SyncPill />
           <button type="button" className="btn btn-ghost btn-sm tour-link" onClick={tour.start}><Question size={17} />Take the tour</button>
           <Link to="/app/settings" className="account-chip">
@@ -158,8 +174,10 @@ export function Shell({ children }: { children: ReactNode }) {
           <Link to="/app" className="brand"><img src="/logo-mark.webp" alt="" width="30" height="30" /><span className="topbar-name">{farmName || 'FarmLedger'}</span></Link>
           <div className="topbar-end">
             <SyncPill />
+            {!pathname.startsWith('/app/assistant') && (
+              <Link to="/app/assistant" className="btn btn-ghost btn-icon" aria-label="Ask AI"><Sparkle size={22} /></Link>
+            )}
             <NotificationBell placement="top" />
-            <button type="button" className="btn btn-ghost btn-icon" aria-label="Take the tour" onClick={tour.start}><Question size={22} /></button>
           </div>
         </div>
         {children}
@@ -182,9 +200,8 @@ export function Shell({ children }: { children: ReactNode }) {
         </button>
       </nav>
 
-      <AskFab />
       {quickOpen && <QuickLogSheet onClose={() => setQuickOpen(false)} />}
-      {moreOpen && <MoreSheet items={inMore} onClose={() => setMoreOpen(false)} />}
+      {moreOpen && <MoreSheet items={inMore} onTour={tour.start} onClose={() => setMoreOpen(false)} />}
     </div>
   );
 }

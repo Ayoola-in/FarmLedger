@@ -20,7 +20,7 @@ interface ChartProps {
   caption: string;
 }
 
-const PAD = { top: 12, right: 12, bottom: 24, left: 46 };
+const PAD = { top: 12, right: 12, bottom: 26, left: 46 };
 
 function useWidth(): [React.RefObject<HTMLDivElement | null>, number] {
   const ref = useRef<HTMLDivElement>(null);
@@ -96,7 +96,10 @@ function Frame({ children, ticks, plotW, y, axisFormat }: { children: ReactNode;
     <>
       {ticks.map((t) => (
         <g key={t}>
-          <line x1={PAD.left} x2={PAD.left + plotW} y1={y(t)} y2={y(t)} stroke="var(--line)" strokeWidth={1} />
+          <line
+            x1={PAD.left} x2={PAD.left + plotW} y1={y(t)} y2={y(t)}
+            stroke={t === 0 ? 'var(--line-strong)' : 'var(--line)'} strokeWidth={1} strokeDasharray={t === 0 ? undefined : '3 4'}
+          />
           <text x={PAD.left - 8} y={y(t) + 4} textAnchor="end">{axisFormat(t)}</text>
         </g>
       ))}
@@ -114,7 +117,12 @@ function xLabels(labels: string[], plotW: number, centreOf: (i: number) => numbe
   );
 }
 
-export function LineChart({ labels, fullLabels, series, height = 220, format = String, axisFormat, caption }: ChartProps) {
+export function LineChart({ labels, fullLabels, series, height = 220, format = String, axisFormat, caption, area = false, reference }: ChartProps & {
+  /** Shade under a single series, to give the line some weight. */
+  area?: boolean;
+  /** A dashed level line, such as the average. Name it next to the chart. */
+  reference?: { value: number };
+}) {
   const [ref, width] = useWidth();
   const [active, setActive] = useState<number | null>(null);
   const plotW = Math.max(40, width - PAD.left - PAD.right);
@@ -142,18 +150,30 @@ export function LineChart({ labels, fullLabels, series, height = 220, format = S
         >
           <Frame ticks={ticks} plotW={plotW} y={y} axisFormat={axisFormat ?? format}>
             {xLabels(labels, plotW, x, PAD.top + plotH)}
-            {active !== null && <line x1={x(active)} x2={x(active)} y1={PAD.top} y2={PAD.top + plotH} stroke="var(--line-strong)" />}
-            {series.map((s) => (
-              <g key={s.name}>
-                <path
-                  d={s.values.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join('')}
-                  fill="none" stroke={s.color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round"
-                />
-                {active !== null && (
-                  <circle cx={x(active)} cy={y(s.values[active] ?? 0)} r={4.5} fill={s.color} stroke="var(--surface)" strokeWidth={2} />
-                )}
+            {active !== null && <line x1={x(active)} x2={x(active)} y1={PAD.top} y2={PAD.top + plotH} stroke="var(--line-strong)" strokeDasharray="3 3" />}
+            {reference && reference.value <= top && (
+              <g aria-hidden="true">
+                <line x1={PAD.left} x2={PAD.left + plotW} y1={y(reference.value)} y2={y(reference.value)} stroke="var(--ink-3)" strokeWidth={1} strokeDasharray="5 4" opacity={0.7} />
               </g>
-            ))}
+            )}
+            {series.map((s) => {
+              const line = s.values.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join('');
+              const last = s.values.length - 1;
+              return (
+                <g key={s.name}>
+                  {area && series.length === 1 && last > 0 && (
+                    <path d={`${line}L${x(last).toFixed(1)} ${y(0)}L${x(0).toFixed(1)} ${y(0)}Z`} fill={s.color} opacity={0.09} />
+                  )}
+                  <path d={line} fill="none" stroke={s.color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+                  {active === null && last >= 0 && (
+                    <circle cx={x(last)} cy={y(s.values[last] ?? 0)} r={3.5} fill={s.color} stroke="var(--surface)" strokeWidth={2} />
+                  )}
+                  {active !== null && (
+                    <circle cx={x(active)} cy={y(s.values[active] ?? 0)} r={4.5} fill={s.color} stroke="var(--surface)" strokeWidth={2} />
+                  )}
+                </g>
+              );
+            })}
           </Frame>
         </svg>
         {active !== null && (
