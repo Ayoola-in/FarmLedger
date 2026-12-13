@@ -1,10 +1,10 @@
 import { useRegisterSW } from 'virtual:pwa-register/react';
-import { Component, lazy, Suspense, useEffect, type ErrorInfo, type ReactNode } from 'react';
+import { Component, lazy, Suspense, useEffect, useState, type ErrorInfo, type ReactNode } from 'react';
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { SessionProvider, useSession } from './data/session';
 import { FarmProvider, useFarm } from './ui/farm';
 import { FormsProvider } from './ui/forms';
-import { ToastProvider, useToast } from './ui/kit';
+import { ToastProvider } from './ui/kit';
 import { Shell } from './ui/Shell';
 import { TourProvider } from './ui/Tour';
 
@@ -98,16 +98,43 @@ function HomeRoute() {
   return <Landing />;
 }
 
-/** Offers a new version without ever interrupting someone mid-entry. */
+/** How often an open app asks the server whether a new version is out. */
+const UPDATE_CHECK_MS = 60 * 60 * 1000;
+/** An update found this soon after opening is applied at once: nobody is mid-entry yet. */
+const STARTUP_WINDOW_MS = 8000;
+const openedAt = Date.now();
+
+/**
+ * Keeps installed copies up to date without interrupting someone mid-entry.
+ * A version that is ready when the app opens is applied straight away. One that
+ * arrives later is offered in a bar that stays until tapped or put off. An
+ * installed app can stay open for days, so it also checks every hour and
+ * whenever it comes back to the foreground, not only when it starts.
+ */
 function UpdatePrompt() {
-  const { needRefresh: [needRefresh], updateServiceWorker } = useRegisterSW();
-  const toast = useToast();
+  const [later, setLater] = useState(false);
+  const { needRefresh: [needRefresh], updateServiceWorker } = useRegisterSW({
+    onRegisteredSW(_url, registration) {
+      if (!registration) return;
+      const check = () => {
+        if (navigator.onLine && registration.installing === null) void registration.update().catch(() => undefined);
+      };
+      setInterval(check, UPDATE_CHECK_MS);
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+    },
+  });
+  const applyNow = needRefresh && Date.now() - openedAt < STARTUP_WINDOW_MS;
   useEffect(() => {
-    if (needRefresh) {
-      toast.show('A new version of FarmLedger is ready', { action: { label: 'Update', run: () => void updateServiceWorker(true) } });
-    }
-  }, [needRefresh, toast, updateServiceWorker]);
-  return null;
+    if (applyNow) void updateServiceWorker(true);
+  }, [applyNow, updateServiceWorker]);
+  if (!needRefresh || later || applyNow) return null;
+  return (
+    <div className="update-bar" role="status">
+      <span>A new version of FarmLedger is ready</span>
+      <button type="button" className="btn btn-sm btn-ghost" onClick={() => setLater(true)}>Later</button>
+      <button type="button" className="btn btn-sm btn-primary" onClick={() => void updateServiceWorker(true)}>Update</button>
+    </div>
+  );
 }
 
 export function App() {
