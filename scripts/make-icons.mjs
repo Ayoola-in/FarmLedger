@@ -1,5 +1,5 @@
 // Generates app icons from assets/logo.svg. Run with: npm run icons
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import sharp from 'sharp';
 
 const background = '#0f6b3a';
@@ -25,3 +25,11 @@ await icon(512, 0.5, 'public/icons/icon-maskable-512.png');
 await icon(180, 0.62, 'public/icons/apple-touch-icon.png');
 await icon(64, 0.76, 'public/icons/favicon-64.png');
 await icon(192, 0.68, 'public/logo-mark.webp');
+
+// For GitHub. The tile carries its own background, so it reads on light and dark pages.
+writeFileSync('assets/logo-tile.svg', `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 88 88"><rect width="88" height="88" rx="20" fill="${background}"/>`
+  + `<path transform="translate(${44 - mark.x - mark.width / 2} ${44 - mark.y - mark.height / 2})" fill="#fff" fill-rule="evenodd" d="${path}"/></svg>\n`);
+// Upload by hand under the repository's Settings > General > Social preview.
+await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640"><rect width="1280" height="640" fill="${background}"/>`
+  + `<path transform="translate(${640 - 6 * (mark.x + mark.width / 2)} ${320 - 6 * (mark.y + mark.height / 2)}) scale(6)" fill="#fff" fill-rule="evenodd" d="${path}"/></svg>`))
+  .png({ compressionLevel: 9, palette: true }).toFile('assets/social-preview.png');

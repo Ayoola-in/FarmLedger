@@ -1,3 +1,5 @@
+<img src="assets/logo-tile.svg" alt="Pullet logo" width="88" height="88">
+
 # Pullet
 
 Poultry farm records and accounts for owners and their teams. Log eggs, feed, deaths and treatments from a phone, with or without signal, and see real profit per flock and for the whole farm.
