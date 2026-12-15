@@ -27,10 +27,12 @@ export default defineConfig({
         background_color: '#16191b',
         theme_color: '#16191b',
         categories: ['business', 'productivity'],
+        // Chrome only offers installed apps a new icon when its address changes,
+        // so rename these files whenever the artwork changes.
         icons: [
-          { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
-          { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
-          { src: '/icons/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          { src: '/icons/pullet-192.png', sizes: '192x192', type: 'image/png' },
+          { src: '/icons/pullet-512.png', sizes: '512x512', type: 'image/png' },
+          { src: '/icons/pullet-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
       },
       workbox: {
