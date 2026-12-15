@@ -40,7 +40,7 @@ export default function Auth() {
       <div className="center-page">
         <div className="card auth-card">
           <h1>Accounts aren’t set up here</h1>
-          <p className="muted">This copy of FarmLedger isn’t connected to a server yet, so it can only run on this one device.</p>
+          <p className="muted">This copy of Pullet isn’t connected to a server yet, so it can only run on this one device.</p>
           <Link className="btn btn-primary" to="/onboarding">Start on this device</Link>
           <Link className="btn" to="/">Back</Link>
         </div>
@@ -82,7 +82,7 @@ export default function Auth() {
   return (
     <div className="center-page">
       <div className="card auth-card">
-        <Link to="/" className="brand" style={{ padding: 0 }}><img src="/logo-mark.webp" alt="" width="36" height="36" />FarmLedger</Link>
+        <Link to="/" className="brand" style={{ padding: 0 }}><img src="/logo-mark.webp" alt="" width="36" height="36" />Pullet</Link>
         <h1>{title}</h1>
         {session.notice && <div className="notice warn" role="status">{session.notice}</div>}
         {done ? (

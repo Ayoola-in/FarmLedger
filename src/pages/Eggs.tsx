@@ -43,7 +43,7 @@ export default function Eggs() {
   const shownCrates = eggsCrates(shownTotal, crate);
   const filtering = flockFilter !== '' || period !== 'all';
   const exportCsv = () => download(
-    `farmledger-eggs-${period === 'all' ? 'all' : `${range.from}-to-${range.to}`}.csv`,
+    `pullet-eggs-${period === 'all' ? 'all' : `${range.from}-to-${range.to}`}.csv`,
     toCsv([
       ['Date', 'Flock', 'Collected', 'Good', 'Broken', 'Dirty'],
       ...shown.map((l) => [l.date, view.flockName.get(l.flock_id) ?? '', l.collected, goodEggs(l), l.broken, l.dirty]),

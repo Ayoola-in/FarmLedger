@@ -20,6 +20,7 @@ const screens = {
   health: () => import('./pages/Health'),
   finance: () => import('./pages/Finance'),
   reports: () => import('./pages/Reports'),
+  analytics: () => import('./pages/Analytics'),
   settings: () => import('./pages/Settings'),
 };
 const Today = lazy(screens.today);
@@ -31,6 +32,7 @@ const Feed = lazy(screens.feed);
 const Health = lazy(screens.health);
 const Finance = lazy(screens.finance);
 const Reports = lazy(screens.reports);
+const Analytics = lazy(screens.analytics);
 const Settings = lazy(screens.settings);
 
 /** Fetches every screen the tour visits, so none is still downloading when it gets there. */
@@ -59,7 +61,7 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean
         <div className="card auth-card">
           <h1>Something went wrong</h1>
           <p className="muted">Your records are safe on this device. Reloading usually fixes this.</p>
-          <button type="button" className="btn btn-primary" onClick={() => location.reload()}>Reload FarmLedger</button>
+          <button type="button" className="btn btn-primary" onClick={() => location.reload()}>Reload Pullet</button>
         </div>
       </div>
     );
@@ -130,7 +132,7 @@ function UpdatePrompt() {
   if (!needRefresh || later || applyNow) return null;
   return (
     <div className="update-bar" role="status">
-      <span>A new version of FarmLedger is ready</span>
+      <span>A new version of Pullet is ready</span>
       <button type="button" className="btn btn-sm btn-ghost" onClick={() => setLater(true)}>Later</button>
       <button type="button" className="btn btn-sm btn-primary" onClick={() => void updateServiceWorker(true)}>Update</button>
     </div>
@@ -160,6 +162,7 @@ export function App() {
                   <Route path="health" element={<Health />} />
                   <Route path="finance" element={<ManagersOnly><Finance /></ManagersOnly>} />
                   <Route path="reports" element={<ManagersOnly><Reports /></ManagersOnly>} />
+                  <Route path="analytics" element={<ManagersOnly><Analytics /></ManagersOnly>} />
                   <Route path="assistant" element={<Assistant />} />
                   <Route path="settings" element={<Settings />} />
                 </Route>

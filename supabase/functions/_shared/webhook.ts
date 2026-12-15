@@ -29,9 +29,9 @@ interface IncomingMessage {
 
 export type WhatsAppMessage = Record<string, unknown> & { to: string };
 
-const NOT_LINKED = 'This number isn’t connected to a FarmLedger farm yet. In the FarmLedger app, open Settings, then WhatsApp, and tap Connect.';
+const NOT_LINKED = 'This number isn’t connected to a Pullet farm yet. In the Pullet app, open Settings, then WhatsApp, and tap Connect.';
 const LINKED = (farm: string) => `This number is now connected to ${farm}. Send *log* any day to record eggs, deaths and feed.\n\nTip: save this chat so it’s easy to find each evening.`;
-const BAD_CODE = 'That code didn’t work. Codes last 15 minutes. Open Settings, then WhatsApp, in the FarmLedger app for a new one.';
+const BAD_CODE = 'That code didn’t work. Codes last 15 minutes. Open Settings, then WhatsApp, in the Pullet app for a new one.';
 const TEXT_ONLY = 'I can only read typed messages for now. Send *log* to record today’s work.';
 const SAVE_FAILED = 'Sorry, that didn’t save. Please tap Save to try again.';
 

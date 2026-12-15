@@ -55,8 +55,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Returns the backup when valid, or throws a message fit to show the user. */
 export function parseBackup(data: unknown): Backup {
   const b = data as Partial<Backup> | null;
-  if (!b || b.format !== BACKUP_FORMAT) throw new Error('This isn’t a FarmLedger backup file.');
-  if (b.version !== 1) throw new Error('This backup is from a newer version of FarmLedger. Update the app and try again.');
+  if (!b || b.format !== BACKUP_FORMAT) throw new Error('This isn’t a Pullet backup file.');
+  if (b.version !== 1) throw new Error('This backup is from a newer version of Pullet. Update the app and try again.');
   if (!b.records || typeof b.records !== 'object') throw new Error('This backup file is damaged.');
   const records = {} as Record<string, unknown[]>;
   for (const table of SYNC_TABLES) {

@@ -51,9 +51,9 @@ export default function Invite() {
   return (
     <div className="center-page">
       <div className="card auth-card">
-        <div className="brand" style={{ padding: 0 }}><img src="/logo-mark.webp" alt="" width="36" height="36" />FarmLedger</div>
+        <div className="brand" style={{ padding: 0 }}><img src="/logo-mark.webp" alt="" width="36" height="36" />Pullet</div>
         <h1>Join your team</h1>
-        <p className="muted">You’ve been invited to a farm on FarmLedger.</p>
+        <p className="muted">You’ve been invited to a farm on Pullet.</p>
         <form onSubmit={submit} noValidate>
           <Field label="Your name" value={name} onChange={setName} autoComplete="name" autoFocus />
           {error && <div className="notice bad" role="alert">{error}</div>}

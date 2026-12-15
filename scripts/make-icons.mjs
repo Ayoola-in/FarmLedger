@@ -1,22 +1,27 @@
-// Generates app icons from assets/logo.png. Run with: npm run icons
+// Generates app icons from assets/logo.svg. Run with: npm run icons
+import { readFileSync } from 'node:fs';
 import sharp from 'sharp';
 
-const src = 'assets/logo.png';
-const background = { r: 28, g: 32, b: 35, alpha: 1 };
-// The artwork sits inside wide margins; crop to it so it reads at small sizes.
-const art = { left: 230, top: 200, width: 560, height: 620 };
-const cropped = await sharp(src).extract(art).png().toBuffer();
+const background = '#0f6b3a';
+const path = readFileSync('assets/logo.svg', 'utf8').match(/ d="([^"]+)"/)[1];
+// The mark's bounds inside its 64-unit box, so it sits centred on the tile.
+const mark = { x: 12, y: 5, width: 49, height: 55 };
 
-async function icon(size, artSize, out, format = 'png') {
-  const inner = await sharp(cropped).resize(artSize, artSize, { fit: 'contain', background }).toBuffer();
-  const img = sharp({ create: { width: size, height: size, channels: 4, background } }).composite([{ input: inner }]);
-  await (format === 'webp' ? img.webp({ quality: 88 }) : img.png({ compressionLevel: 9, palette: true })).toFile(out);
+/** A white mark `share` of the tile tall, on a full-bleed green tile. */
+async function icon(size, share, out) {
+  const box = mark.height / share;
+  const x = mark.x + mark.width / 2 - box / 2;
+  const y = mark.y + mark.height / 2 - box / 2;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="${x} ${y} ${box} ${box}">`
+    + `<rect x="${x}" y="${y}" width="${box}" height="${box}" fill="${background}"/><path fill="#fff" fill-rule="evenodd" d="${path}"/></svg>`;
+  const img = sharp(Buffer.from(svg));
+  await (out.endsWith('.webp') ? img.webp({ lossless: true }) : img.png({ compressionLevel: 9, palette: true })).toFile(out);
 }
 
-await icon(192, 160, 'public/icons/icon-192.png');
-await icon(512, 430, 'public/icons/icon-512.png');
+await icon(192, 0.62, 'public/icons/icon-192.png');
+await icon(512, 0.62, 'public/icons/icon-512.png');
 // Maskable icons need the artwork inside the central safe zone.
-await icon(512, 330, 'public/icons/icon-maskable-512.png');
-await icon(180, 150, 'public/icons/apple-touch-icon.png');
-await icon(64, 54, 'public/icons/favicon-64.png');
-await icon(96, 80, 'public/logo-mark.webp', 'webp');
+await icon(512, 0.5, 'public/icons/icon-maskable-512.png');
+await icon(180, 0.62, 'public/icons/apple-touch-icon.png');
+await icon(64, 0.76, 'public/icons/favicon-64.png');
+await icon(192, 0.68, 'public/logo-mark.webp');

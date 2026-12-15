@@ -6,8 +6,14 @@ export interface Series {
   name: string;
   /** CSS colour. Series colours follow the entity, never its rank. */
   color: string;
-  values: number[];
+  /** Null leaves a gap: nothing recorded, which is not zero. */
+  values: (number | null)[];
+  /** For estimates, so they never pass for records. */
+  dashed?: boolean;
 }
+
+/** A shaded range around an estimate. */
+export interface Band { name: string; color: string; low: (number | null)[]; high: (number | null)[] }
 
 interface ChartProps {
   labels: string[];
@@ -50,28 +56,31 @@ function niceTicks(max: number, count = 4): number[] {
   return ticks;
 }
 
-function Legend({ series }: { series: Series[] }) {
+function Legend({ series, band }: { series: Series[]; band?: Band }) {
   if (series.length < 2) return null;
   return (
     <div className="legend" style={{ marginBottom: 8 }}>
-      {series.map((s) => <span key={s.name}><i style={{ background: s.color }} />{s.name}</span>)}
+      {series.map((s) => <span key={s.name}><i className={s.dashed ? 'dashed' : undefined} style={s.dashed ? { color: s.color } : { background: s.color }} />{s.name}</span>)}
+      {band && <span><i style={{ background: band.color, opacity: 0.25 }} />{band.name}</span>}
     </div>
   );
 }
 
-function TableView({ labels, fullLabels, series, format }: Pick<ChartProps, 'labels' | 'fullLabels' | 'series' | 'format'>) {
+function TableView({ labels, fullLabels, series, format, band }: Pick<ChartProps, 'labels' | 'fullLabels' | 'series' | 'format'> & { band?: Band }) {
   const f = format ?? String;
+  const cell = (v: number | null | undefined) => (v == null ? '–' : f(v));
   return (
     <details className="table-view">
       <summary>View as table</summary>
       <div className="table-wrap" style={{ maxHeight: 260, overflowY: 'auto' }}>
         <table>
-          <thead><tr><th>Period</th>{series.map((s) => <th key={s.name} className="r">{s.name}</th>)}</tr></thead>
+          <thead><tr><th>Period</th>{series.map((s) => <th key={s.name} className="r">{s.name}</th>)}{band && <th className="r">{band.name}</th>}</tr></thead>
           <tbody>
             {labels.map((label, i) => (
               <tr key={label + i}>
                 <td>{fullLabels?.[i] ?? label}</td>
-                {series.map((s) => <td key={s.name} className="r">{f(s.values[i] ?? 0)}</td>)}
+                {series.map((s) => <td key={s.name} className="r">{cell(s.values[i])}</td>)}
+                {band && <td className="r">{band.low[i] == null ? '–' : `${cell(band.low[i])} to ${cell(band.high[i])}`}</td>}
               </tr>
             ))}
           </tbody>
@@ -117,17 +126,24 @@ function xLabels(labels: string[], plotW: number, centreOf: (i: number) => numbe
   );
 }
 
-export function LineChart({ labels, fullLabels, series, height = 220, format = String, axisFormat, caption, area = false, reference }: ChartProps & {
+function bandPath(band: Band, x: (i: number) => number, y: (v: number) => number): string {
+  const edge = (values: (number | null)[]) => values.flatMap((v, i) => (v === null ? [] : [`${x(i).toFixed(1)} ${y(v).toFixed(1)}`]));
+  const points = [...edge(band.high), ...edge(band.low).reverse()];
+  return points.length > 0 ? `M${points.join('L')}Z` : '';
+}
+
+export function LineChart({ labels, fullLabels, series, height = 220, format = String, axisFormat, caption, area = false, reference, band }: ChartProps & {
   /** Shade under a single series, to give the line some weight. */
   area?: boolean;
   /** A dashed level line, such as the average. Name it next to the chart. */
   reference?: { value: number };
+  band?: Band;
 }) {
   const [ref, width] = useWidth();
   const [active, setActive] = useState<number | null>(null);
   const plotW = Math.max(40, width - PAD.left - PAD.right);
   const plotH = height - PAD.top - PAD.bottom;
-  const max = Math.max(1, ...series.flatMap((s) => s.values));
+  const max = Math.max(0, ...series.flatMap((s) => s.values.map((v) => v ?? 0)), ...(band?.high.map((v) => v ?? 0) ?? [])) || 1;
   const ticks = niceTicks(max);
   const top = ticks[ticks.length - 1] ?? max;
   const x = (i: number) => PAD.left + (labels.length < 2 ? plotW / 2 : (i / (labels.length - 1)) * plotW);
@@ -138,7 +154,7 @@ export function LineChart({ labels, fullLabels, series, height = 220, format = S
   };
   return (
     <div>
-      <Legend series={series} />
+      <Legend series={series} band={band} />
       <div className="chart" ref={ref} style={{ height }}>
         <svg
           role="img"
@@ -156,20 +172,26 @@ export function LineChart({ labels, fullLabels, series, height = 220, format = S
                 <line x1={PAD.left} x2={PAD.left + plotW} y1={y(reference.value)} y2={y(reference.value)} stroke="var(--ink-3)" strokeWidth={1} strokeDasharray="5 4" opacity={0.7} />
               </g>
             )}
+            {band && <path d={bandPath(band, x, y)} fill={band.color} opacity={0.14} />}
             {series.map((s) => {
-              const line = s.values.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join('');
-              const last = s.values.length - 1;
+              // The line breaks wherever a value is missing rather than dropping to zero.
+              const line = s.values.map((v, i) => (v === null ? '' : `${s.values[i - 1] == null ? 'M' : 'L'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`)).join('');
+              const last = s.values.findLastIndex((v) => v !== null);
+              const point = active === null ? null : s.values[active] ?? null;
               return (
                 <g key={s.name}>
                   {area && series.length === 1 && last > 0 && (
                     <path d={`${line}L${x(last).toFixed(1)} ${y(0)}L${x(0).toFixed(1)} ${y(0)}Z`} fill={s.color} opacity={0.09} />
                   )}
-                  <path d={line} fill="none" stroke={s.color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+                  <path d={line} fill="none" stroke={s.color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" strokeDasharray={s.dashed ? '2 5' : undefined} />
+                  {/* A value with a gap on both sides has no line through it, so it gets a dot. */}
+                  {s.values.map((v, i) => (v !== null && i !== last && s.values[i - 1] == null && s.values[i + 1] == null
+                    ? <circle key={i} cx={x(i)} cy={y(v)} r={3} fill={s.color} /> : null))}
                   {active === null && last >= 0 && (
                     <circle cx={x(last)} cy={y(s.values[last] ?? 0)} r={3.5} fill={s.color} stroke="var(--surface)" strokeWidth={2} />
                   )}
-                  {active !== null && (
-                    <circle cx={x(active)} cy={y(s.values[active] ?? 0)} r={4.5} fill={s.color} stroke="var(--surface)" strokeWidth={2} />
+                  {active !== null && point !== null && (
+                    <circle cx={x(active)} cy={y(point)} r={4.5} fill={s.color} stroke="var(--surface)" strokeWidth={2} />
                   )}
                 </g>
               );
@@ -181,11 +203,20 @@ export function LineChart({ labels, fullLabels, series, height = 220, format = S
             x={x(active)}
             width={width}
             title={fullLabels?.[active] ?? labels[active] ?? ''}
-            rows={series.map((s) => <div className="v" key={s.name}><span>{s.name}</span><span>{format(s.values[active] ?? 0)}</span></div>)}
+            rows={(
+              <>
+                {series.filter((s) => s.values[active] != null || (!band && series.length > 1)).map((s) => (
+                  <div className="v" key={s.name}><span>{s.name}</span><span>{s.values[active] == null ? '–' : format(s.values[active])}</span></div>
+                ))}
+                {band && band.low[active] != null && band.high[active] != null && (
+                  <div className="v"><span>{band.name}</span><span>{format(band.low[active])} to {format(band.high[active])}</span></div>
+                )}
+              </>
+            )}
           />
         )}
       </div>
-      <TableView labels={labels} fullLabels={fullLabels} series={series} format={format} />
+      <TableView labels={labels} fullLabels={fullLabels} series={series} format={format} band={band} />
     </div>
   );
 }
@@ -195,7 +226,7 @@ export function BarChart({ labels, fullLabels, series, height = 240, format = St
   const [active, setActive] = useState<number | null>(null);
   const plotW = Math.max(40, width - PAD.left - PAD.right);
   const plotH = height - PAD.top - PAD.bottom;
-  const max = Math.max(1, ...series.flatMap((s) => s.values));
+  const max = Math.max(1, ...series.flatMap((s) => s.values.map((v) => v ?? 0)));
   const ticks = niceTicks(max);
   const top = ticks[ticks.length - 1] ?? max;
   const y = (v: number) => PAD.top + plotH - (v / top) * plotH;
@@ -252,8 +283,13 @@ export function BarChart({ labels, fullLabels, series, height = 240, format = St
 }
 
 /** Ranked horizontal bars. One hue, because rank and length already carry the meaning. */
-export function RankedBars({ items, format }: { items: { label: string; value: number }[]; format: (v: number) => string }) {
-  const sorted = [...items].sort((a, b) => b.value - a.value);
+export function RankedBars({ items, format, keepOrder = false }: {
+  items: { label: string; value: number }[];
+  format: (v: number) => string;
+  /** For steps with an order of their own, such as ages. */
+  keepOrder?: boolean;
+}) {
+  const sorted = keepOrder ? items : [...items].sort((a, b) => b.value - a.value);
   const max = Math.max(1, ...sorted.map((i) => i.value));
   return (
     <div className="hbars">
@@ -268,6 +304,29 @@ export function RankedBars({ items, format }: { items: { label: string; value: n
           </div>
         </div>
       ))}
+    </div>
+  );
+}
+
+/** What pushed a figure up or down, either side of a centre line. The sign is always written, so colour isn't needed to read it. */
+export function DivergingBars({ items, format }: { items: { label: string; value: number }[]; format: (v: number) => string }) {
+  const max = Math.max(1, ...items.map((i) => Math.abs(i.value)));
+  return (
+    <div className="hbars">
+      {items.map((item) => {
+        const width = `${(Math.abs(item.value) / max) * 50}%`;
+        return (
+          <div className="hbar-row" key={item.label}>
+            <div className="row between small">
+              <span>{item.label}</span>
+              <span className="num">{format(item.value)}</span>
+            </div>
+            <div className="dbar" aria-hidden="true">
+              <i className={item.value < 0 ? 'down' : 'up'} style={item.value < 0 ? { right: '50%', width } : { left: '50%', width }} />
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }

@@ -56,7 +56,7 @@ export default function Landing() {
     <div className="landing">
       <div className="l-wrap">
         <header className="l-nav">
-          <Link to="/" className="brand"><img src="/logo-mark.webp" alt="" width="36" height="36" />FarmLedger</Link>
+          <Link to="/" className="brand"><img src="/logo-mark.webp" alt="" width="36" height="36" />Pullet</Link>
           {session.cloudAvailable && <Link to="/auth" className="btn btn-sm">Sign in</Link>}
         </header>
       </div>
@@ -65,7 +65,7 @@ export default function Landing() {
           <section className="hero">
             <div>
               <h1>Know what your farm <em>really</em> earns.</h1>
-              <p className="lead">FarmLedger keeps your flocks, eggs, feed, vaccines and accounts in one place on your phone, and it keeps working when the network doesn’t.</p>
+              <p className="lead">Pullet keeps your flocks, eggs, feed, vaccines and accounts in one place on your phone, and it keeps working when the network doesn’t.</p>
               <div className="row">
                 <Link to={startPath} state={startState} className="btn btn-primary">Start your farm</Link>
                 <button type="button" className="btn" onClick={() => void tryDemo()} disabled={starting}>{starting ? 'Opening…' : 'Try the demo farm'}</button>
@@ -95,7 +95,7 @@ export default function Landing() {
         <div className="l-wrap split">
           <div>
             <h2 className="band-title" style={{ marginBottom: 14 }}>Made for the pen, not the office</h2>
-            <p className="muted">Records are usually made where the signal is weakest. FarmLedger saves everything on your phone first, then syncs by itself when you’re back in range.</p>
+            <p className="muted">Records are usually made where the signal is weakest. Pullet saves everything on your phone first, then syncs by itself when you’re back in range.</p>
           </div>
           <ul className="check-list">
             <li><CloudSlash size={20} /><span><strong>Works with no network.</strong> Log, look up and report as normal, then sync later.</span></li>
@@ -118,7 +118,7 @@ export default function Landing() {
 
       <footer className="l-foot">
         <div className="l-wrap row between">
-          <span>FarmLedger</span>
+          <span>Pullet</span>
           <span>Poultry farm records and accounts</span>
         </div>
       </footer>

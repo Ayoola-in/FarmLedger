@@ -76,7 +76,7 @@ function FarmSettings() {
 
 // ---------------------------------------------------------------- WhatsApp
 
-/** FarmLedger's WhatsApp Business number, digits only. Unset hides the feature. */
+/** Pullet's WhatsApp Business number, digits only. Unset hides the feature. */
 const WHATSAPP_NUMBER = ((import.meta.env.VITE_WHATSAPP_NUMBER as string | undefined) ?? '').replace(/\D/g, '');
 const waLink = (text: string) => `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(text)}`;
 const showPhone = (digits: string) => `+${digits}`;
@@ -132,7 +132,7 @@ function WhatsApp() {
       {!failed && phone === undefined && <p className="muted">Loading…</p>}
       {phone && !code && (
         <>
-          <p>Connected to <strong>{showPhone(phone)}</strong>. Send <strong>log</strong> to FarmLedger on WhatsApp each evening and answer a few questions to record eggs, deaths and feed.</p>
+          <p>Connected to <strong>{showPhone(phone)}</strong>. Send <strong>log</strong> to Pullet on WhatsApp each evening and answer a few questions to record eggs, deaths and feed.</p>
           <div className="row wrap" style={{ gap: 8 }}>
             <a className="btn btn-primary" href={waLink('log')} target="_blank" rel="noreferrer"><ChatCircleText size={18} />Log on WhatsApp</a>
             <button type="button" className="btn" onClick={() => void disconnect()}>Disconnect</button>
@@ -147,7 +147,7 @@ function WhatsApp() {
       )}
       {code && (
         <>
-          <p>From the WhatsApp number you want to use, send this message to FarmLedger ({showPhone(WHATSAPP_NUMBER)}):</p>
+          <p>From the WhatsApp number you want to use, send this message to Pullet ({showPhone(WHATSAPP_NUMBER)}):</p>
           <p className="wa-code" aria-label={`LINK ${code.split('').join(' ')}`}>LINK {code}</p>
           <div className="row wrap" style={{ gap: 8 }}>
             <a className="btn btn-primary" href={waLink(`LINK ${code}`)} target="_blank" rel="noreferrer"><ChatCircleText size={18} />Open WhatsApp</a>
@@ -309,7 +309,7 @@ function Appearance() {
       {install && (
         <div>
           <button type="button" className="btn" onClick={() => void install.prompt().then(() => setInstall(null))}>
-            <DownloadSimple size={18} />Install FarmLedger on this device
+            <DownloadSimple size={18} />Install Pullet on this device
           </button>
         </div>
       )}
@@ -340,7 +340,7 @@ function DataSection() {
       farm: { name: workspace.farm.name, crate_size: workspace.farm.crate_size, low_feed_days: workspace.farm.low_feed_days },
       records: all as unknown as Backup['records'],
     };
-    download(`FarmLedger-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(backup), 'application/json');
+    download(`pullet-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(backup), 'application/json');
     toast.show('Backup downloaded');
   };
 
