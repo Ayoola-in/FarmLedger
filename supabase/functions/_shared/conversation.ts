@@ -65,7 +65,7 @@ const MAX_COUNT = 1_000_000;
 const SKIP: Button = { id: 'skip', title: 'Skip' };
 const MENU: Button[] = [{ id: 'log', title: 'Log today' }, { id: 'help', title: 'Help' }];
 
-const HELP = 'Send *log* to record today’s eggs, deaths and feed for each flock. Send *cancel* at any time to stop without saving.\n\nRecords you save here show up in the FarmLedger app, under your name.';
+const HELP = 'Send *log* to record today’s eggs, deaths and feed for each flock. Send *cancel* at any time to stop without saving.\n\nRecords you save here show up in the Pullet app, under your name.';
 
 const plural = (n: number, word: string) => `${n.toLocaleString('en-NG')} ${word}${n === 1 ? '' : 's'}`;
 
@@ -103,7 +103,7 @@ export function respond(state: State | null, input: Input, ctx: Context, newId: 
 
 function begin(ctx: Context): Outcome {
   if (ctx.flocks.length === 0) {
-    return { state: null, replies: [{ text: `${ctx.farm.name} has no active flocks yet. Add one in the FarmLedger app first.` }] };
+    return { state: null, replies: [{ text: `${ctx.farm.name} has no active flocks yet. Add one in the Pullet app first.` }] };
   }
   const state: State = { step: 'eggs', date: ctx.today, flock: 0, drafts: ctx.flocks.map(() => ({})) };
   return { state, replies: [question(state, ctx)] };
@@ -243,7 +243,7 @@ function answer(state: State, input: Input, ctx: Context, newId: () => string): 
     case 'confirm': {
       if (said === 'save' || said === 'yes') {
         // The webhook keeps the old state if saving fails, so Save can be tapped again.
-        return { state: null, save: state.entries ?? [], replies: [{ text: `Saved. Thank you${ctx.name ? `, ${ctx.name}` : ''}. Today’s records are in FarmLedger.` }] };
+        return { state: null, save: state.entries ?? [], replies: [{ text: `Saved. Thank you${ctx.name ? `, ${ctx.name}` : ''}. Today’s records are in Pullet.` }] };
       }
       return { state, replies: [summary(state, ctx)] };
     }

@@ -1,5 +1,5 @@
 import {
-  ArrowsClockwise, Bird, ChartLineUp, CheckCircle, CloudSlash, CurrencyCircleDollar, Egg, FirstAidKit, Gear, Grains, House,
+  ArrowsClockwise, Bird, ChartBar, ChartLineUp, CheckCircle, CloudSlash, CurrencyCircleDollar, Egg, FirstAidKit, Gear, Grains, House,
   List, Plus, HeartBreak, Question, Sparkle, WarningCircle, type Icon,
 } from '@phosphor-icons/react';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -22,7 +22,8 @@ const NAV: { to: string; label: string; icon: Icon; end?: boolean; managers?: bo
   { to: '/app/feed', label: 'Feed', icon: Grains, group: 'farm' },
   { to: '/app/health', label: 'Health', icon: FirstAidKit, group: 'farm' },
   { to: '/app/finance', label: 'Finance', icon: CurrencyCircleDollar, managers: true, group: 'business' },
-  { to: '/app/reports', label: 'Reports', icon: ChartLineUp, managers: true, group: 'business' },
+  { to: '/app/analytics', label: 'Analytics', icon: ChartLineUp, managers: true, group: 'business' },
+  { to: '/app/reports', label: 'Reports', icon: ChartBar, managers: true, group: 'business' },
   { to: '/app/assistant', label: 'Assistant', icon: Sparkle, group: 'tools' },
   { to: '/app/settings', label: 'Settings', icon: Gear, group: 'tools' },
 ];
@@ -124,7 +125,7 @@ export function Shell({ children }: { children: ReactNode }) {
     <div className="shell">
       <nav className="sidebar" aria-label="Main">
         <div className="sidebar-head">
-          <Link to="/app" className="brand"><img src="/logo-mark.webp" alt="" width="32" height="32" />FarmLedger</Link>
+          <Link to="/app" className="brand"><img src="/logo-mark.webp" alt="" width="32" height="32" />Pullet</Link>
           <NotificationBell placement="side" />
         </div>
         <button type="button" className="btn btn-primary sidebar-log" data-tour="quick-log" onClick={() => setQuickOpen(true)}><Plus size={17} weight="bold" />Quick log</button>
@@ -171,7 +172,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
       <main className="main">
         <div className="topbar">
-          <Link to="/app" className="brand"><img src="/logo-mark.webp" alt="" width="30" height="30" /><span className="topbar-name">{farmName || 'FarmLedger'}</span></Link>
+          <Link to="/app" className="brand"><img src="/logo-mark.webp" alt="" width="30" height="30" /><span className="topbar-name">{farmName || 'Pullet'}</span></Link>
           <div className="topbar-end">
             <SyncPill />
             {!pathname.startsWith('/app/assistant') && (

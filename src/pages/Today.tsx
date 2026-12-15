@@ -86,7 +86,7 @@ export default function Today() {
           <Empty
             icon={<Bird size={26} />}
             title="Add your first flock"
-            body={canManage ? 'Everything in FarmLedger starts with a flock. It takes less than a minute.' : 'Your manager hasn’t added a flock yet. You can log records once they do.'}
+            body={canManage ? 'Everything in Pullet starts with a flock. It takes less than a minute.' : 'Your manager hasn’t added a flock yet. You can log records once they do.'}
             action={canManage ? <button type="button" className="btn btn-primary" onClick={() => forms.open({ type: 'flock' })}>Add a flock</button> : undefined}
           />
         </div>

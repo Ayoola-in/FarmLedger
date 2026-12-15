@@ -50,13 +50,13 @@ export default function Finance() {
   const exportCsv = () => {
     const span = period === 'all' ? 'all' : `${range.from}-to-${range.to}`;
     if (tab === 'sales') {
-      download(`farmledger-sales-${span}.csv`, toCsv([
+      download(`pullet-sales-${span}.csv`, toCsv([
         ['Date', 'Category', 'Description', 'Quantity', 'Customer', 'Flock', 'Total (NGN)', 'Paid (NGN)', 'Balance (NGN)'],
         ...shownSales.map((s) => [s.date, saleCategoryLabel(s.category), s.description, s.quantity, buyerName(s), s.flock_id ? flockName.get(s.flock_id) : '',
           s.amount_kobo / 100, salePaid(s, records.payments) / 100, saleBalance(s, records.payments) / 100]),
       ]), 'text/csv;charset=utf-8');
     } else {
-      download(`farmledger-expenses-${span}.csv`, toCsv([
+      download(`pullet-expenses-${span}.csv`, toCsv([
         ['Date', 'Category', 'Paid to', 'Note', 'Flock', 'Amount (NGN)'],
         ...shownExpenses.map((e) => [e.date, e.category, e.vendor, e.description, e.flock_id ? flockName.get(e.flock_id) : '', e.amount_kobo / 100]),
       ]), 'text/csv;charset=utf-8');

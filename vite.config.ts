@@ -18,8 +18,8 @@ export default defineConfig({
       registerType: 'prompt',
       includeAssets: ['icons/*.png', 'logo-mark.webp'],
       manifest: {
-        name: 'FarmLedger',
-        short_name: 'FarmLedger',
+        name: 'Pullet',
+        short_name: 'Pullet',
         description: 'Poultry farm records and accounts that work offline.',
         start_url: '/app',
         scope: '/',

@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const PAGES = ['/app', '/app/flocks', '/app/eggs', '/app/feed', '/app/health', '/app/finance', '/app/reports', '/app/assistant', '/app/settings'];
+const PAGES = ['/app', '/app/flocks', '/app/eggs', '/app/feed', '/app/health', '/app/finance', '/app/analytics', '/app/reports', '/app/assistant', '/app/settings'];
 
 function watchErrors(page: Page): string[] {
   const errors: string[] = [];
@@ -26,7 +26,7 @@ test('first visit: the tour walks through every screen and can be replayed from 
   const errors = watchErrors(page);
   await page.goto('/');
   await page.getByRole('button', { name: 'Try the demo farm' }).click();
-  const tour = page.getByRole('dialog', { name: 'Welcome to FarmLedger' });
+  const tour = page.getByRole('dialog', { name: 'Welcome to Pullet' });
   await expect(tour).toBeVisible();
   await tour.getByRole('button', { name: 'Show me around' }).click();
   const titles: string[] = [];
@@ -46,7 +46,7 @@ test('first visit: the tour walks through every screen and can be replayed from 
   await expect(page.locator('.tour')).toHaveCount(0);
   await page.goto('/app/settings');
   await page.getByRole('button', { name: 'Take the tour' }).last().click();
-  await expect(page.getByRole('dialog', { name: 'Welcome to FarmLedger' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Welcome to Pullet' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.locator('.tour')).toHaveCount(0);
   expect(errors).toEqual([]);
@@ -58,7 +58,7 @@ test('first visit on a new farm: the tour fits an empty farm and never stalls', 
   await page.goto('/onboarding');
   await page.getByLabel('Farm name').fill('Test Farm');
   await page.getByRole('button', { name: 'Continue' }).click();
-  await expect(page.getByRole('dialog', { name: 'Welcome to FarmLedger' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Welcome to Pullet' })).toBeVisible();
   const titles: string[] = [];
   for (let i = 0; i < 20; i++) {
     // Each step should be on screen promptly, not after waiting for content that doesn't exist.
@@ -84,7 +84,7 @@ test('Back during a replayed tour ends it and stays where Back went', async ({ p
   await openDemo(page);
   await page.goto('/app/settings');
   await page.getByRole('button', { name: 'Take the tour' }).last().click();
-  await page.getByRole('dialog', { name: 'Welcome to FarmLedger' }).getByRole('button', { name: 'Show me around' }).click();
+  await page.getByRole('dialog', { name: 'Welcome to Pullet' }).getByRole('button', { name: 'Show me around' }).click();
   for (let i = 0; i < 12; i++) {
     const card = page.locator('.tour-card.in');
     if ((await card.locator('h2').textContent()) === 'Flocks') break;
@@ -426,6 +426,61 @@ test('the demo shows eggs in store, a rise in deaths and what a crate costs', as
   const crates = page.getByRole('region', { name: 'What a crate costs you' });
   await expect(crates.locator('.tile', { hasText: 'Cost to produce a crate' })).toContainText('₦');
   await expect(crates.locator('.tile', { hasText: 'Average selling price' })).toContainText('₦4,800');
+});
+
+const ANALYTICS_TABS = ['Profit', 'Production', 'Sales', 'Forecast', 'What if'];
+
+test('analytics explains the demo farm, and every tab is accessible and fits the screen', async ({ page }, info) => {
+  test.setTimeout(180_000);
+  const errors = watchErrors(page);
+  await openDemo(page);
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate((t) => localStorage.setItem('farmledger-theme', t), theme);
+    await page.goto('/app/analytics');
+    await expect(page.locator('.tile', { hasText: 'Operating profit' })).toContainText('₦');
+    for (const name of ANALYTICS_TABS) {
+      await page.getByRole('tab', { name, exact: true }).click();
+      await expect(page.getByRole('tabpanel', { name })).toBeVisible();
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(overflow, name).toBeLessThanOrEqual(0);
+      const { violations } = await new AxeBuilder({ page }).analyze();
+      expect(violations.map((v) => `${theme} ${name}: ${v.id}: ${v.nodes[0]?.target}`)).toEqual([]);
+      await page.screenshot({ path: `e2e-shots/${info.project.name}-analytics-${theme}-${name.toLowerCase().replace(' ', '-')}.png`, fullPage: true });
+    }
+  }
+  expect(errors).toEqual([]);
+});
+
+test('analytics filters by flock, and what-if changes the profit', async ({ page }) => {
+  await openDemo(page);
+  await page.goto('/app/analytics');
+  await page.getByRole('tab', { name: 'What if' }).click();
+  const result = page.locator('.what-if-result');
+  await expect(result).toContainText('The same as it was');
+  await page.getByLabel('Egg price').fill('10');
+  await expect(result).toContainText('more than the');
+  await page.getByRole('button', { name: 'Reset' }).click();
+  await expect(result).toContainText('The same as it was');
+  const sales = page.locator('.tile', { hasText: 'crates of eggs' });
+  await page.getByLabel('Flock', { exact: true }).selectOption({ label: 'Batch B' });
+  await expect(sales).toContainText('₦0');
+  await page.getByRole('button', { name: 'Custom' }).click();
+  await page.getByLabel('From').fill('');
+  await expect(page.getByRole('heading', { level: 1, name: 'Analytics' })).toBeVisible();
+});
+
+test('analytics on a farm with few records says what is missing', async ({ page }) => {
+  const errors = watchErrors(page);
+  await newFarm(page);
+  await page.goto('/app/analytics');
+  await expect(page.getByText('Nothing to analyse yet')).toBeVisible();
+  await addFlock(page, 'Batch One', '100', '200,000');
+  await page.goto('/app/analytics');
+  for (const name of ANALYTICS_TABS) {
+    await page.getByRole('tab', { name, exact: true }).click();
+    await expect(page.getByRole('tabpanel', { name })).not.toContainText(/NaN|Infinity|undefined/);
+  }
+  expect(errors).toEqual([]);
 });
 
 test('screenshots for review', async ({ page }, info) => {

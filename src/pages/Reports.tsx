@@ -84,7 +84,7 @@ export default function Reports() {
       ...sales.map((s) => ['Sale', s.date, s.category, s.description, s.amount_kobo / 100]),
       ...expenses.map((e) => ['Expense', e.date, e.category, e.description ?? e.vendor, e.amount_kobo / 100]),
     ];
-    download(`farmledger-${from}-to-${to}.csv`, toCsv(rows), 'text/csv;charset=utf-8');
+    download(`pullet-${from}-to-${to}.csv`, toCsv(rows), 'text/csv;charset=utf-8');
   };
 
   const money = (kobo: number) => formatMoney(kobo);
@@ -174,7 +174,7 @@ export default function Reports() {
               note={crates.costPerCrateKobo === null ? undefined : `Sell above ${naira(crates.costPerCrateKobo)} to cover costs`}
             />
           </div>
-          <p className="small muted">Cost counts feed eaten by laying flocks at the average price paid, plus running costs such as labour, power and medicine. Buying birds and flocks that don’t lay are left out.</p>
+          <p className="small muted">Cost counts feed eaten by laying flocks at the price paid for it, oldest feed first, plus running costs such as labour, power and medicine. Buying birds and flocks that don’t lay are left out.</p>
         </section>
       )}
 

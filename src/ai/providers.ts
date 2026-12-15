@@ -1,5 +1,5 @@
 // Talks to the AI the farmer chose, straight from the browser with their own key.
-// The key never reaches FarmLedger's server; it goes only to that provider.
+// The key never reaches Pullet's server; it goes only to that provider.
 import Anthropic from '@anthropic-ai/sdk';
 import type { BetaContentBlockParam, BetaMessageParam } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import type { Attachment } from './attachments';

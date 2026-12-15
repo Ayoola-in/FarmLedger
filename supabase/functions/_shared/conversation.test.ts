@@ -61,7 +61,7 @@ describe('the daily log', () => {
       { kind: 'feed', id: 'id4', flockId: 'b', date: '2026-12-07', feedType: 'Grower Mash', kg: 60.5 },
     ]);
     expect(outs[11]?.state).toBeNull();
-    expect(text(outs[11])).toBe('Saved. Thank you, Wale. Today’s records are in FarmLedger.');
+    expect(text(outs[11])).toBe('Saved. Thank you, Wale. Today’s records are in Pullet.');
   });
 
   it('keeps the same record IDs if Save is tapped again after a failure', () => {
@@ -106,7 +106,7 @@ describe('the daily log', () => {
     const noFeed = { ...ctx, feedTypes: [], flocks: [{ id: 'a', name: 'Batch A', feedType: null, eggsToday: 0 }] };
     const outs = play(['log', '10', tap('none'), tap('none')], noFeed);
     expect(outs[3]?.state?.step).toBe('confirm');
-    expect(text(play(['log'], { ...ctx, flocks: [] })[0])).toBe('Green Acres has no active flocks yet. Add one in the FarmLedger app first.');
+    expect(text(play(['log'], { ...ctx, flocks: [] })[0])).toBe('Green Acres has no active flocks yet. Add one in the Pullet app first.');
   });
 
   it('uses a list when there are more than three feeds, and accepts a typed feed name', () => {

@@ -13,7 +13,7 @@ const PENDING_KEY = 'farmledger.pending-writes';
 
 export class StorageStuckError extends Error {
   constructor() {
-    super('Your phone’s storage stopped responding. FarmLedger is reloading to finish saving. Nothing you entered is lost.');
+    super('Your phone’s storage stopped responding. Pullet is reloading to finish saving. Nothing you entered is lost.');
   }
 }
 

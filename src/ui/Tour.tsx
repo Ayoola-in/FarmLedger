@@ -25,7 +25,7 @@ interface Step {
 const STEPS: Step[] = [
   {
     id: 'welcome', route: '/app',
-    title: 'Welcome to FarmLedger',
+    title: 'Welcome to Pullet',
     body: () => 'Here’s a quick look at each screen and where to log your daily records. It takes about a minute, and you can leave at any time.',
   },
   {
@@ -59,7 +59,7 @@ const STEPS: Step[] = [
     id: 'nav', route: '/app', target: '[data-tour="nav"]',
     title: 'Getting around',
     body: ({ mobile, canManage }) => mobile
-      ? `Use these tabs to move between screens. ${canManage ? 'Eggs, Feed, Health, Reports' : 'Feed, Health'} and Settings are under More.`
+      ? `Use these tabs to move between screens. ${canManage ? 'Eggs, Feed, Health, Analytics, Reports' : 'Feed, Health'} and Settings are under More.`
       : 'Every screen is one click away in this sidebar.',
   },
   {
@@ -75,7 +75,7 @@ const STEPS: Step[] = [
   {
     id: 'feed', route: '/app/feed', target: '[data-tour="feed"]',
     title: 'Feed stock',
-    body: () => 'Record feed purchases and daily use. FarmLedger works out how many days each feed type will last and warns you before it runs out.',
+    body: () => 'Record feed purchases and daily use. Pullet works out how many days each feed type will last and warns you before it runs out.',
   },
   {
     id: 'health', route: '/app/health', target: '[data-tour="health-due"]',
@@ -86,6 +86,11 @@ const STEPS: Step[] = [
     id: 'finance', route: '/app/finance', target: '[aria-label="Finance records"]', managers: true,
     title: 'Money in and out',
     body: () => 'Sales, expenses, money customers still owe you, and your customer list. An unpaid sale stays under Owed until it’s settled.',
+  },
+  {
+    id: 'analytics', route: '/app/analytics', target: '[aria-labelledby="insights"], [data-tour="analytics"]', managers: true,
+    title: 'Analytics',
+    body: () => 'See what moved your profit, how flocks compare, who pays late and what the next 30 days could bring. Managers and owners only.',
   },
   {
     id: 'reports', route: '/app/reports', target: '[aria-label="Report period"]', managers: true,

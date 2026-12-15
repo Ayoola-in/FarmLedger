@@ -17,16 +17,16 @@ No new dependencies. Money is whole kobo. Deleted rows never count. Keep `farmle
 - Closed flock: stops counting bird-days after it closes.
 
 ### Task 1: Domain (`src/domain/analytics.ts`, `analytics.test.ts`, `metrics.ts`)
-- [ ] Tests first: FIFO feed cost, bridge sums exactly to the profit change, day rows, flock filter, customers and ageing, forecast gate and range, what-if, empty farm
-- [ ] `feedUseCost(purchases, usage, expenses): Map<usageId, kobo>` in metrics, also used by `crateEconomics`
-- [ ] `openBook`, `operating`, `profitBridge`, `trend`, `flockStats`, `layingCurve`, `customerStats`, `receivables`, `forecast`, `whatIf`, `insights`
+- [x] Tests first: FIFO feed cost, bridge sums exactly to the profit change, day rows, flock filter, customers and ageing, forecast gate and range, what-if, empty farm
+- [x] `feedUseCost(purchases, usage, expenses): Map<usageId, kobo>` in metrics, also used by `crateEconomics`
+- [x] `openBook`, `operating`, `profitBridge`, `trend`, `flockStats`, `layingCurve`, `customerStats`, `receivables`, `forecast`, `whatIf`, `insights`
 
 ### Task 2: Page (`src/pages/Analytics.tsx`, `charts.tsx`, `styles.css`, `App.tsx`, `Shell.tsx`, `Tour.tsx`)
-- [ ] Charts accept gaps and a range band; diverging bars; validated colours for four flocks
-- [ ] Route and menu for managers only, tour step, browser tests on phone and desktop, both themes
+- [x] Charts accept gaps and a range band; diverging bars; validated colours for four flocks
+- [x] Route and menu for managers only, tour step, browser tests on phone and desktop, both themes
 
 ### Task 3: Name
-- [ ] Every visible use, README, manifest, WhatsApp replies and their tests
+- [x] Every visible use, README, manifest, WhatsApp replies and their tests
 
 ### Task 4: Logo
-- [ ] Three hand-built SVGs, shown at full and menu size; wired in after one is picked
+- [x] Three hand-built SVGs, shown at full and menu size; wired in after one is picked

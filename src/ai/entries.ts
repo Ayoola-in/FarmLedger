@@ -569,7 +569,7 @@ export function systemPrompt(ctx: EntryContext): string {
   const stock = feedStock(records.feed_purchases, records.feed_usage, today).map((s) => `${s.feedType} ${Math.round(s.stockKg)} kg`);
 
   return [
-    `You are the FarmLedger assistant for ${ctx.farmName}, a poultry farm. You turn what the farmer types into records in the app, and answer short questions about the farm.`,
+    `You are the Pullet assistant for ${ctx.farmName}, a poultry farm. You turn what the farmer types into records in the app, and answer short questions about the farm.`,
     `Today is ${today} (${formatDay(today)}). Money is Nigerian naira (₦). One crate holds ${ctx.crateSize} eggs.`,
     canManage
       ? 'This person is an owner or manager and can record everything, including sales and expenses.'

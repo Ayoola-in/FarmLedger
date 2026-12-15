@@ -71,7 +71,8 @@ export function buildDemoRecords(farmId: string, now: Date): FarmRecords {
       description: `${kg} kg of ${type}`, flock_id: null, source_table: 'feed_purchase', source_id: row.id,
     });
   };
-  for (let d = 150; d >= 20; d -= 26) buyFeed(d, 'Layers Mash', 2500, 620);
+  // Feed gets dearer over the months and egg prices follow, so there's a story to analyse.
+  for (let d = 150; d >= 20; d -= 26) buyFeed(d, 'Layers Mash', 2500, 560 + (150 - d));
   buyFeed(30, 'Grower Mash', 1600, 560);
 
   const customers = ['Mama Tunde Stores', 'Sunrise Bakery', 'Chidi Foods', 'Hajia Provisions'].map((name, i) => ({
@@ -112,7 +113,7 @@ export function buildDemoRecords(farmId: string, now: Date): FarmRecords {
       const crates = Math.max(1, Math.floor(unsold / 30) - between(2, 6));
       unsold -= crates * 30;
       const customer = customers[between(0, customers.length - 1)]!;
-      const amount = crates * 4800 * 100;
+      const amount = crates * (d > 45 ? 4600 : 4800) * 100;
       const sale = { ...base(), date, category: 'eggs' as const, description: `${crates} crates`, quantity: crates, amount_kobo: amount, customer_id: customer.id, flock_id: layers.id };
       records.sales.push(sale);
       if (d > 8 || random() < 0.5) {

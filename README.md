@@ -1,4 +1,4 @@
-# FarmLedger
+# Pullet
 
 Poultry farm records and accounts for owners and their teams. Log eggs, feed, deaths and treatments from a phone, with or without signal, and see real profit per flock and for the whole farm.
 
@@ -10,6 +10,7 @@ Poultry farm records and accounts for owners and their teams. Log eggs, feed, de
 - **Feed:** stock by type, days remaining and low-stock warnings
 - **Health:** treatment records and an editable vaccination schedule with due dates per flock
 - **Finance:** sales, expenses, customers, credit balances and WhatsApp receipts
+- **Analytics:** what moved profit and by how much, flocks compared at the same age, customers and late payers, a 30-day forecast of eggs, feed and cash, and a what-if calculator. Owners and managers only
 - **Reports:** profit and loss, period comparison, cost to produce a crate against its selling price, flock performance, CSV and print to PDF
 - **Team:** owner, manager and worker roles through single-use invite links. Workers never receive financial data.
 - **WhatsApp logging:** link a phone once, then send *log* and answer a few questions to record each flock's eggs, deaths and feed. The farmer always messages first, so every reply is free.
@@ -38,7 +39,7 @@ With no Supabase settings, the app runs in local-only mode: one device, no accou
 
 ## WhatsApp logging (optional)
 
-The farmer always sends the first message (the link code, then *log* each day), so every reply falls in WhatsApp's free customer-service window. There is no subscription; FarmLedger never starts a conversation.
+The farmer always sends the first message (the link code, then *log* each day), so every reply falls in WhatsApp's free customer-service window. There is no subscription; Pullet never starts a conversation.
 
 1. Apply the second migration with the first: `supabase db push` runs both.
 2. In [Meta for Developers](https://developers.facebook.com/), create a **Business** app and add **WhatsApp**. Add a phone number that isn't already on the WhatsApp or WhatsApp Business app, and complete business verification.
@@ -64,7 +65,7 @@ Records saved over WhatsApp go through the same database rules as the app and ca
 - It's easy to reach: an **Ask AI** button on every screen, an ask box at the top of Today that sends the message straight to the assistant, and **Ask the assistant** in the sidebar.
 - Nothing is saved until the farmer taps **Save** on the summary card. Entries are checked against the farm's records first (flock names, birds alive, egg counts, future dates), and are saved through the same code as the forms, so linked costs, sync and the worker rules all apply.
 - Workers can record eggs, deaths, feed and treatments. Only owners and managers can record sales, expenses and costs.
-- The key stays on the device (in `localStorage`) and goes only to the chosen provider, straight from the browser. FarmLedger's server never sees it. It is removed on sign-out, and use is billed to the farmer's own account with that provider.
+- The key stays on the device (in `localStorage`) and goes only to the chosen provider, straight from the browser. Pullet's server never sees it. It is removed on sign-out, and use is billed to the farmer's own account with that provider.
 - The code is in `src/ai/` (`entries.ts`: what may be recorded and how it is checked; `providers.ts`: Claude through `@anthropic-ai/sdk`, OpenAI and Gemini over their REST APIs) and `src/pages/Assistant.tsx`. The CSP in `vercel.json` allows those three API hosts.
 
 ## Deploy
@@ -101,6 +102,8 @@ React UI ──> src/data/repo.ts ──> IndexedDB + upload queue ──> Supab
 - **Ordered downloads.** Each farm has its own sequence counter, locked until commit, so numbers become visible strictly in order and a device can't skip a row.
 - **Conflicts.** The last edit to reach the server wins, and the earlier version is kept in `audit_log`. Separate log entries never conflict.
 - **Derived numbers.** Birds alive and feed stock are calculated from logs and never stored, so they can't drift.
+- **Two profit figures, on purpose.** Reports counts feed when it's bought. Analytics (`src/domain/analytics.ts`) shows operating profit: feed counts when it's eaten, oldest delivery first, and buying birds is left out.
+- **The old name lives on inside.** The app was called FarmLedger. The on-device database, storage keys and backup format keep that name so nobody loses records. Don't rename them.
 - **One copy of each cost.** Costs live only in `expenses`, linked to their source record. This also keeps money out of every table workers can read.
 - **Money and dates.** Amounts are whole kobo. Record dates are calendar days in the farm's time zone.
 - **Security.** Row-level security in Postgres separates farms and enforces roles. App checks only decide what to show.

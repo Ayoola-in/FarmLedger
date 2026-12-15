@@ -124,6 +124,43 @@ export function feedCostPerKg(purchases: FeedPurchase[], expenses: Expense[]): M
   return new Map([...costs].map(([type, c]) => [type, c.kg > 0 ? c.kobo / c.kg : 0]));
 }
 
+/**
+ * What each feed log cost, by usage ID. Feed is used oldest first, at the price
+ * paid for that delivery, so a price rise reaches the figures when the dearer
+ * feed is eaten. Deliveries with no recorded cost take the average price, and
+ * feed used beyond what was bought carries on at the last price.
+ */
+export function feedUseCost(purchases: FeedPurchase[], usage: FeedUsage[], expenses: Expense[]): Map<string, number> {
+  const average = feedCostPerKg(purchases, expenses);
+  const paid = new Map(alive(expenses).filter((e) => e.source_table === 'feed_purchase').map((e) => [e.source_id, e.amount_kobo]));
+  const oldestFirst = <T extends { date: Day; id: string }>(rows: T[]) => [...rows].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+  const stock = new Map<string, { left: number; perKg: number }[]>();
+  for (const p of oldestFirst(alive(purchases))) {
+    if (p.quantity_kg <= 0) continue;
+    const kobo = paid.get(p.id);
+    const batches = stock.get(p.feed_type) ?? [];
+    batches.push({ left: p.quantity_kg, perKg: kobo === undefined ? average.get(p.feed_type) ?? 0 : kobo / p.quantity_kg });
+    stock.set(p.feed_type, batches);
+  }
+  const costs = new Map<string, number>();
+  for (const u of oldestFirst(alive(usage))) {
+    const batches = stock.get(u.feed_type) ?? [];
+    let need = u.quantity_kg;
+    let kobo = 0;
+    while (need > 0 && batches[0]) {
+      const batch = batches[0];
+      // The last delivery never runs out, so its price covers any shortfall.
+      const take = batches.length === 1 ? need : Math.min(need, batch.left);
+      kobo += take * batch.perKg;
+      batch.left -= take;
+      need -= take;
+      if (batch.left <= 0 && batches.length > 1) batches.shift();
+    }
+    costs.set(u.id, kobo);
+  }
+  return costs;
+}
+
 export function salePaid(sale: Pick<Sale, 'id'>, payments: Payment[]): number {
   return sum(alive(payments).filter((p) => p.sale_id === sale.id), (p) => p.amount_kobo);
 }
@@ -299,17 +336,19 @@ export interface CrateEconomics {
  * What a crate of eggs costs to produce and what it sells for. Flocks that
  * never laid (broilers, young pullets) are left out, with their feed and costs,
  * so they don't make eggs look dearer. Feed counts what was eaten, at the
- * average price paid, rather than what happened to be bought in the period.
+ * price paid for it, rather than what happened to be bought in the period.
  */
-export function crateEconomics(records: FarmRecords, from: Day, to: Day, crateSize: number): CrateEconomics {
+export function crateEconomics(
+  records: FarmRecords, from: Day, to: Day, crateSize: number,
+  feedCost = feedUseCost(records.feed_purchases, records.feed_usage, records.expenses),
+): CrateEconomics {
   const size = Math.max(1, crateSize);
   const logs = alive(records.egg_logs);
   const layers = new Set(logs.map((l) => l.flock_id));
   const eggs = sum(logs.filter((l) => inRange(l.date, from, to)), (l) => Math.max(0, l.collected - l.broken));
-  const prices = feedCostPerKg(records.feed_purchases, records.expenses);
   const feedKobo = sum(
     alive(records.feed_usage).filter((u) => layers.has(u.flock_id) && inRange(u.date, from, to)),
-    (u) => u.quantity_kg * (prices.get(u.feed_type) ?? 0),
+    (u) => feedCost.get(u.id) ?? 0,
   );
   const otherKobo = sum(
     alive(records.expenses).filter((e) =>

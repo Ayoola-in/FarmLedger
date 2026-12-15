@@ -41,7 +41,7 @@ describe('parseBackup', () => {
     expect(parsed.records.sales).toEqual([]);
   });
   it('rejects the wrong file, newer versions and bad rows', () => {
-    expect(() => parseBackup({ hello: 1 })).toThrow(/isn’t a FarmLedger/);
+    expect(() => parseBackup({ hello: 1 })).toThrow(/isn’t a Pullet/);
     expect(() => parseBackup({ format: BACKUP_FORMAT, version: 2, records: {} })).toThrow(/newer version/);
     expect(() => parseBackup({ format: BACKUP_FORMAT, version: 1, records: { flocks: [{ id: 'x' }] } })).toThrow(/damaged/);
     expect(() => parseBackup(null)).toThrow();

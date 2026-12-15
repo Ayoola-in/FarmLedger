@@ -76,7 +76,7 @@ describe('conversations', () => {
   it('links a new number with a code, and tells unlinked numbers how to connect', async () => {
     const stranger = '2348099999999';
     await say(stranger, 'log');
-    expect(lastText()).toMatch(/isn’t connected to a FarmLedger farm/);
+    expect(lastText()).toMatch(/isn’t connected to a Pullet farm/);
     await say(stranger, 'LINK 000000');
     expect(lastText()).toMatch(/That code didn’t work/);
     await say(stranger, ' link 123456 ');

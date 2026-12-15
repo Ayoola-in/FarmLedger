@@ -39,7 +39,7 @@ export default function Onboarding() {
   return (
     <div className="center-page">
       <div className="card auth-card">
-        <div className="brand" style={{ padding: 0 }}><img src="/logo-mark.webp" alt="" width="36" height="36" />FarmLedger</div>
+        <div className="brand" style={{ padding: 0 }}><img src="/logo-mark.webp" alt="" width="36" height="36" />Pullet</div>
         <h1>Set up your farm</h1>
         <p className="muted">
           {isCloud ? 'You’ll be the owner, and you can invite your team afterwards.' : 'This copy runs on this device only. Your records stay in this browser.'}

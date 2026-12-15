@@ -1,4 +1,4 @@
-/* FarmLedger design system. Colours come from the logo: farm green, yolk amber,
+/* Pullet design system. Colours come from the logo: farm green, yolk amber,
    cream and charcoal. Figures use tabular numerals so columns of money line up. */
 
 :root {
@@ -23,6 +23,8 @@
   --warn-soft: #fbf0d6;
   --chart-1: #0f6b3a;
   --chart-2: #e2a12c;
+  --chart-3: #2f6fb5;
+  --chart-4: #b5487a;
   --shadow: 0 1px 2px rgb(40 35 15 / 5%);
   --shadow-pop: 0 1px 2px rgb(40 35 15 / 6%), 0 16px 40px -12px rgb(40 35 15 / 28%);
   --hover: rgb(40 35 15 / 4%);
@@ -54,6 +56,8 @@
   --warn-soft: #3a2f16;
   --chart-1: #3fa873;
   --chart-2: #a8620f;
+  --chart-3: #4f8fd6;
+  --chart-4: #c2578a;
   --shadow: 0 1px 2px rgb(0 0 0 / 25%);
   --shadow-pop: 0 1px 2px rgb(0 0 0 / 30%), 0 18px 44px -12px rgb(0 0 0 / 70%);
   --hover: rgb(255 255 255 / 4%);
@@ -426,6 +430,25 @@ details.table-view summary { cursor: pointer; color: var(--ink-2); min-height: 3
 .hbar-row { display: grid; gap: 4px; }
 .hbar-track { height: 10px; background: var(--surface-2); border-radius: 5px; overflow: hidden; }
 .hbar-fill { height: 100%; border-radius: 0 4px 4px 0; background: var(--chart-1); }
+.legend i.dashed { width: 14px; height: 0; border-radius: 0; border-top: 2px dashed currentColor; vertical-align: 4px; }
+.dbar { position: relative; height: 10px; background: linear-gradient(var(--line-strong), var(--line-strong)) center / 1px 100% no-repeat, var(--surface-2); border-radius: 5px; }
+.dbar i { position: absolute; top: 0; height: 100%; min-width: 2px; }
+.dbar .up { background: var(--chart-1); border-radius: 0 4px 4px 0; }
+.dbar .down { background: var(--bad); border-radius: 4px 0 0 4px; }
+
+/* Analytics */
+[data-wrap] .tile-figure { flex-wrap: wrap; row-gap: 2px; }
+[data-wrap] .tile-figure .tile-value { max-width: 100%; }
+.analytics-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.analytics-filters .filter-select { width: auto; max-width: 100%; }
+.plain-list { margin: 4px 0 0; padding-left: 18px; display: grid; gap: 3px; }
+.insight-foot { border-top: 1px solid var(--line); }
+.what-if { display: grid; gap: 24px; align-items: center; }
+@media (min-width: 760px) { .what-if { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); } }
+.what-if-result { padding: 22px; border-radius: var(--radius); background: var(--surface-2); }
+.what-if-figure { margin: 4px 0; font-size: clamp(1.5rem, 1.2rem + 1.4vw, 2.1rem); font-weight: 650; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.slider { display: grid; gap: 2px; }
+.slider input { width: 100%; min-height: 32px; margin: 0; accent-color: var(--brand); cursor: pointer; }
 .progress { height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
 .progress i { display: block; height: 100%; background: var(--brand); border-radius: 0 3px 3px 0; }
 .progress.low i { background: var(--bad); }
@@ -650,3 +673,6 @@ details.table-view summary { cursor: pointer; color: var(--ink-2); min-height: 3
 .proposal-edit { margin: 0; padding: 10px 12px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); display: grid; gap: 10px; min-width: 0; }
 .proposal-edit legend { padding: 0 4px; font-weight: 650; font-size: 0.9rem; }
 .proposal-edit .field-row { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+
+/* Linked and plain rows in one list line up on phones too. */
+@media (max-width: 639px) { .list a.row-link { padding: 12px 16px; } }
