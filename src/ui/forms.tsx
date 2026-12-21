@@ -1,6 +1,7 @@
 // Every data-entry form, opened from anywhere through useForms().open(...).
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 import { linkedCost, newId } from '../data/repo';
+import { useSession } from '../data/session';
 import { checkEggEntry } from '../domain/health';
 import { birdsAlive, feedStock, saleBalance } from '../domain/metrics';
 import { formatDay } from '../domain/dates';
@@ -15,6 +16,7 @@ export type FormRequest =
   | { type: 'mortality'; record?: MortalityLog; flockId?: string }
   | { type: 'feed-usage'; record?: FeedUsage; flockId?: string }
   | { type: 'feed-purchase'; record?: FeedPurchase; cost?: number }
+  | { type: 'daily-feed'; feedType: string; kg?: number }
   | { type: 'health'; record?: HealthEvent; flockId?: string; item?: ScheduleItem; cost?: number }
   | { type: 'sale'; record?: Sale; flockId?: string; category?: SaleCategory }
   | { type: 'expense'; record?: Expense; flockId?: string }
@@ -58,6 +60,7 @@ function FormSwitch({ request, onClose }: { request: FormRequest; onClose: () =>
     case 'mortality': return <MortalityForm {...request} onClose={onClose} />;
     case 'feed-usage': return <FeedUsageForm {...request} onClose={onClose} />;
     case 'feed-purchase': return <FeedPurchaseForm {...request} onClose={onClose} />;
+    case 'daily-feed': return <DailyFeedForm {...request} onClose={onClose} />;
     case 'health': return <HealthForm {...request} onClose={onClose} />;
     case 'sale': return <SaleForm {...request} onClose={onClose} />;
     case 'expense': return <ExpenseForm {...request} onClose={onClose} />;
@@ -299,6 +302,29 @@ function FeedUsageForm({ record, flockId, onClose }: { record?: FeedUsage; flock
         <DecimalField label="Amount used (kg)" value={kg} onChange={setKg} error={error} autoFocus hint={`${available.toLocaleString()} kg in stock`} />
       </FormSheet>
     </NoFlockGuard>
+  );
+}
+
+function DailyFeedForm({ feedType, kg: current, onClose }: { feedType: string; kg?: number; onClose: () => void }) {
+  const { setDailyFeed } = useSession();
+  const toast = useToast();
+  const [kg, setKg] = useState(current ? String(current) : '');
+  const [error, setError] = useState<string>();
+  return (
+    <FormSheet
+      title={`Daily ${feedType}`}
+      onClose={onClose}
+      onSubmit={async () => {
+        const amount = toDecimal(kg);
+        if (kg.trim() && !(amount && amount >= 0.01 && amount <= 100_000)) return setError('Enter the kg used in a day, like 50.');
+        await setDailyFeed(feedType, kg.trim() ? amount : null);
+        toast.show(kg.trim() ? 'Daily feed saved' : 'Daily feed cleared');
+        onClose();
+      }}
+    >
+      <DecimalField label="Average feed per day (kg)" value={kg} onChange={setKg} error={error} autoFocus hint="For all your birds on this feed. Leave blank to work it out from the feed you log." />
+      <p className="small muted">On days when no feed is logged, the countdown assumes this much was eaten. Your records and costs don’t change.</p>
+    </FormSheet>
   );
 }
 

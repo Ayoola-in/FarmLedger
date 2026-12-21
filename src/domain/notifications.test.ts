@@ -11,7 +11,7 @@ const empty: FarmRecords = {
   flocks: [], egg_logs: [], mortality_logs: [], feed_purchases: [], feed_usage: [], health_events: [],
   schedule_items: [], customers: [], sales: [], payments: [], expenses: [], bird_sales: [],
 };
-const buy = { ...base, id: 'p', date: '2026-01-01', feed_type: 'Layers', supplier: null, quantity_kg: 150 };
+const buy = { ...base, id: 'p', date: '2026-01-01', feed_type: 'Layers', supplier: null, quantity_kg: 170 };
 const use = { ...base, id: 'u', date: '2026-01-10', flock_id: 'a', feed_type: 'Layers', quantity_kg: 140 };
 
 describe('farmNotices', () => {

@@ -1,7 +1,8 @@
 import type { User } from '@supabase/supabase-js';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { STARTER_SCHEDULE } from '../domain/health';
-import { FINANCE_TABLES, type Farm, type Member, type Role } from '../domain/types';
+import { today as farmToday } from '../domain/dates';
+import { FINANCE_TABLES, type DailyFeed, type Farm, type Member, type Role } from '../domain/types';
 import { db, metaGet, metaSet, wipeLocalData } from './db';
 import { buildDemoRecords } from './demo';
 import { newId, saveAll, stamp, type WriteContext } from './repo';
@@ -38,6 +39,8 @@ interface SessionValue {
   startLocal(farmName: string): Promise<void>;
   startDemo(): Promise<void>;
   updateFarm(changes: Partial<Pick<Farm, 'name' | 'crate_size' | 'low_feed_days'>>): Promise<void>;
+  /** Kg a day a feed type goes at. Null goes back to working it out from the logs. */
+  setDailyFeed(feedType: string, kg: number | null): Promise<void>;
   writeContext(): WriteContext;
 }
 
@@ -255,6 +258,23 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       } else {
         await adopt({ ...workspace, farm: { ...workspace.farm, ...changes, updated_at: now } });
       }
+    },
+    async setDailyFeed(feedType, kg) {
+      if (!workspace) return;
+      const { farm } = workspace;
+      if (workspace.mode === 'cloud') {
+        const { data, error } = await supabase!.rpc('set_daily_feed', { feed_name: feedType, kg });
+        if (error) {
+          throw new Error(error.code === 'PGRST202'
+            ? 'Couldn’t save. The server needs its latest update before it can keep daily feed.'
+            : 'Couldn’t save. Setting daily feed needs an internet connection.');
+        }
+        await adopt({ ...workspace, farm: { ...farm, daily_feed: data as DailyFeed } });
+        return;
+      }
+      const { [feedType]: current, ...others } = farm.daily_feed ?? {};
+      const daily_feed: DailyFeed = kg === null ? others : { ...others, [feedType]: { kg, since: current?.since ?? farmToday(farm.time_zone) } };
+      await adopt({ ...workspace, farm: { ...farm, daily_feed, updated_at: new Date().toISOString() } });
     },
     writeContext() {
       if (!workspace) throw new Error('No workspace is open');

@@ -21,6 +21,7 @@ const screens = {
   finance: () => import('./pages/Finance'),
   reports: () => import('./pages/Reports'),
   analytics: () => import('./pages/Analytics'),
+  calculator: () => import('./pages/Calculator'),
   settings: () => import('./pages/Settings'),
 };
 const Today = lazy(screens.today);
@@ -33,6 +34,7 @@ const Health = lazy(screens.health);
 const Finance = lazy(screens.finance);
 const Reports = lazy(screens.reports);
 const Analytics = lazy(screens.analytics);
+const Calculator = lazy(screens.calculator);
 const Settings = lazy(screens.settings);
 
 /** Fetches every screen the tour visits, so none is still downloading when it gets there. */
@@ -164,6 +166,7 @@ export function App() {
                   <Route path="reports" element={<ManagersOnly><Reports /></ManagersOnly>} />
                   <Route path="analytics" element={<ManagersOnly><Analytics /></ManagersOnly>} />
                   <Route path="assistant" element={<Assistant />} />
+                  <Route path="calculator" element={<Calculator />} />
                   <Route path="settings" element={<Settings />} />
                 </Route>
                 <Route path="*" element={<Navigate to="/" replace />} />

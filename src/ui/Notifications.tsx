@@ -57,8 +57,8 @@ export function useNotices() {
   const farm = workspace.farm;
   const hour = useHour();
   const notices = useMemo(
-    () => farmNotices(records, today, { lowFeedDays: farm.low_feed_days, hour, ...(canManage ? { eggs: { crateSize: farm.crate_size } } : {}) }),
-    [records, today, hour, canManage, farm.low_feed_days, farm.crate_size],
+    () => farmNotices(records, today, { lowFeedDays: farm.low_feed_days, dailyFeed: farm.daily_feed, hour, ...(canManage ? { eggs: { crateSize: farm.crate_size } } : {}) }),
+    [records, today, hour, canManage, farm.low_feed_days, farm.crate_size, farm.daily_feed],
   );
   const seen = useSyncExternalStore(subscribe, () => readSeen(farm.id));
   return { notices, seen, unseen: unseenCount(notices, seen), markSeen: () => markSeen(farm.id, notices) };

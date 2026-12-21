@@ -1,18 +1,20 @@
 import { Grains, PencilSimple, Plus, Trash } from '@phosphor-icons/react';
 import { useMemo, useState } from 'react';
 import { formatDay } from '../domain/dates';
+import { URGENT_FEED_DAYS } from '../domain/health';
 import { feedStock } from '../domain/metrics';
 import { useFarm } from '../ui/farm';
 import { useForms } from '../ui/forms';
 import { Empty, PageHead } from '../ui/kit';
 
 const PAGE = 20;
+const kgText = (kg: number) => kg.toLocaleString(undefined, { maximumFractionDigits: kg < 10 ? 1 : 0 });
 
 export default function Feed() {
 
   const { records, today, canManage, canEdit, remove, workspace } = useFarm();
   const forms = useForms();
-  const stock = useMemo(() => feedStock(records.feed_purchases, records.feed_usage, today), [records, today]);
+  const stock = useMemo(() => feedStock(records.feed_purchases, records.feed_usage, today, workspace.farm.daily_feed), [records, today, workspace.farm.daily_feed]);
   const [usageLimit, setUsageLimit] = useState(PAGE);
   const [purchaseLimit, setPurchaseLimit] = useState(PAGE);
   const allPurchases = useMemo(() => [...records.feed_purchases].sort((a, b) => b.date.localeCompare(a.date) || b.created_at.localeCompare(a.created_at)), [records.feed_purchases]);
@@ -36,19 +38,30 @@ export default function Feed() {
       ) : (
         <section className="grid-2" aria-label="Feed stock" data-tour="feed">
           {stock.map((s) => {
-            const isLow = s.stockKg <= 0 || (s.daysLeft !== null && s.daysLeft <= low);
-            const share = s.purchasedKg > 0 ? Math.max(0, Math.min(1, s.stockKg / s.purchasedKg)) : 0;
+            const isLow = s.estimatedKg <= 0 || (s.daysLeft !== null && s.daysLeft <= Math.max(low, URGENT_FEED_DAYS));
+            const share = s.purchasedKg > 0 ? Math.max(0, Math.min(1, s.estimatedKg / s.purchasedKg)) : 0;
+            const finished = s.estimatedKg <= 0;
+            const allowed = Math.round(s.stockKg - s.estimatedKg);
             return (
-              <article className="card card-pad stack" key={s.feedType} style={{ gap: 10 }}>
+              <article className="card card-pad stack" key={s.feedType} style={{ gap: 10 }} aria-label={s.feedType}>
                 <div className="row between">
                   <h2>{s.feedType}</h2>
-                  {isLow && <span className="badge bad">{s.stockKg <= 0 ? 'Out of stock' : 'Low'}</span>}
+                  {isLow && <span className="badge bad">{!finished ? 'Low' : s.estimated ? 'Probably finished' : 'Out of stock'}</span>}
                 </div>
-                <div className="tile-value">{Math.max(0, s.stockKg).toLocaleString()} kg</div>
+                <div className="tile-value">{Math.max(0, s.estimatedKg).toLocaleString()} kg{s.estimated && <span className="small muted"> estimated</span>}</div>
                 <div className={`progress ${isLow ? 'low' : ''}`} aria-hidden="true"><i style={{ width: `${share * 100}%` }} /></div>
-                <p className="small muted">
-                  {s.daysLeft !== null ? `About ${s.daysLeft} days left at ${Math.round(s.dailyUseKg).toLocaleString()} kg a day` : 'No use recorded in the last 14 days'}
-                </p>
+                {s.daysLeft === null ? (
+                  <p className="small muted">No use recorded in the last 14 days</p>
+                ) : (
+                  <p className="small muted">{kgText(s.dailyUseKg)} kg a day{s.planned ? '' : ', from your logs'} · {s.daysLeft < 1 ? 'less than a day' : `about ${s.daysLeft} day${s.daysLeft === 1 ? '' : 's'}`} left</p>
+                )}
+                {!finished && s.runsOutOn && s.buyBy && (
+                  <p>{s.buyBy <= today ? <strong>Buy more today</strong> : <>Buy by <strong>{formatDay(s.buyBy)}</strong></>}<span className="muted"> · Runs out {formatDay(s.runsOutOn)}</span></p>
+                )}
+                {s.estimated && <p className="small muted">Your records show {s.stockKg.toLocaleString()} kg. About {allowed.toLocaleString()} kg is taken off for days with no feed logged.</p>}
+                {canManage && (
+                  <div><button type="button" className="btn btn-sm" aria-label={`${s.planned ? 'Change' : 'Set'} daily feed for ${s.feedType}`} onClick={() => forms.open({ type: 'daily-feed', feedType: s.feedType, ...(s.planned ? { kg: s.dailyUseKg } : {}) })}>{s.planned ? 'Change daily feed' : 'Set daily feed'}</button></div>
+                )}
               </article>
             );
           })}

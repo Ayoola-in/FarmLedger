@@ -50,6 +50,7 @@ beforeAll(async () => {
     insert into auth.users values ('${OWNER_A}'), ('${MANAGER_A}'), ('${WORKER_A}'), ('${OWNER_B}'), ('${STRANGER}');
   `);
   await pg.exec(readFileSync('supabase/migrations/20261105000000_init.sql', 'utf8'));
+  await pg.exec(readFileSync('supabase/migrations/20261221000000_daily_feed.sql', 'utf8'));
 
   farmA = (await as<{ id: string }>(OWNER_A, `select create_farm('Farm A', 'Ada') as id`))[0]!.id;
   farmB = (await as<{ id: string }>(OWNER_B, `select create_farm('Farm B', 'Bola') as id`))[0]!.id;
@@ -239,6 +240,33 @@ describe('manager role', () => {
   it('cannot change settings or delete the farm', async () => {
     expect(await as(MANAGER_A, `update farms set name = 'x' returning id`)).toHaveLength(0);
     await expect(as(MANAGER_A, `select delete_farm('Farm A')`)).rejects.toThrow(/not allowed/);
+  });
+});
+
+describe('daily feed', () => {
+  const set = (user: string, feed: string, kg: number | null) =>
+    as<{ f: Record<string, { kg: number; since: string }> }>(user, 'select set_daily_feed($1, $2) as f', [feed, kg]).then((r) => r[0]!.f);
+
+  it('owners and managers can set, change and clear it, and workers can read it', async () => {
+    expect((await set(OWNER_A, 'Layers Mash', 50))['Layers Mash']).toMatchObject({ kg: 50, since: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
+    expect(Object.keys(await set(MANAGER_A, 'Grower Mash', 20)).sort()).toEqual(['Grower Mash', 'Layers Mash']);
+    const [row] = await as<{ daily_feed: Record<string, unknown> }>(WORKER_A, 'select daily_feed from farms');
+    expect(Object.keys(row!.daily_feed)).toHaveLength(2);
+    expect(await set(OWNER_A, 'Grower Mash', null)).not.toHaveProperty('Grower Mash');
+  });
+
+  it('keeps the day counting started when the figure changes', async () => {
+    await pg.query(`update farms set daily_feed = '{"Old": {"kg": 5, "since": "2026-01-01"}}' where id = $1`, [farmA]);
+    expect((await set(OWNER_A, 'Old', 7)).Old).toEqual({ kg: 7, since: '2026-01-01' });
+  });
+
+  it('refuses workers, strangers, direct edits and impossible amounts, and never touches another farm', async () => {
+    await expect(set(WORKER_A, 'Layers Mash', 1)).rejects.toThrow(/not allowed/);
+    await expect(set(STRANGER, 'Layers Mash', 1)).rejects.toThrow(/not allowed/);
+    await expect(as(OWNER_A, `update farms set daily_feed = '{}'`)).rejects.toThrow(/permission denied/);
+    for (const kg of [0, -5, NaN, 1e9]) await expect(set(OWNER_A, 'Layers Mash', kg), String(kg)).rejects.toThrow(/more than 0/);
+    const [other] = await as<{ daily_feed: object }>(OWNER_B, 'select daily_feed from farms');
+    expect(other!.daily_feed).toEqual({});
   });
 });
 

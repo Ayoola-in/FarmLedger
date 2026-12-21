@@ -1,5 +1,5 @@
 import {
-  ArrowsClockwise, Bird, ChartBar, ChartLineUp, CheckCircle, CloudSlash, CurrencyCircleDollar, Egg, FirstAidKit, Gear, Grains, House,
+  ArrowsClockwise, Bird, Calculator, ChartBar, ChartLineUp, CheckCircle, CloudSlash, CurrencyCircleDollar, Egg, FirstAidKit, Gear, Grains, House,
   List, Plus, HeartBreak, Question, Sparkle, WarningCircle, type Icon,
 } from '@phosphor-icons/react';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -25,6 +25,7 @@ const NAV: { to: string; label: string; icon: Icon; end?: boolean; managers?: bo
   { to: '/app/analytics', label: 'Analytics', icon: ChartLineUp, managers: true, group: 'business' },
   { to: '/app/reports', label: 'Reports', icon: ChartBar, managers: true, group: 'business' },
   { to: '/app/assistant', label: 'Assistant', icon: Sparkle, group: 'tools' },
+  { to: '/app/calculator', label: 'Calculator', icon: Calculator, group: 'tools' },
   { to: '/app/settings', label: 'Settings', icon: Gear, group: 'tools' },
 ];
 const GROUPS: { id: Group; label: string }[] = [
