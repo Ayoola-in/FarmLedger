@@ -258,6 +258,34 @@ export function profitAndLoss(
   };
 }
 
+export interface SpendingTotals {
+  feedKobo: number;
+  /** Every other category, biggest first. */
+  others: { label: string; kobo: number }[];
+  spentKobo: number;
+  salesKobo: number;
+  /** Sales less spending. */
+  differenceKobo: number;
+}
+
+/** Where the money went. Categories are typed by hand, so "labour" and "Labour" are one. */
+export function spendingTotals(records: Pick<FarmRecords, 'sales' | 'expenses'>, from: Day, to: Day): SpendingTotals {
+  const groups = new Map<string, { label: string; kobo: number }>();
+  for (const e of alive(records.expenses)) {
+    if (!inRange(e.date, from, to)) continue;
+    const label = e.category.trim() || 'Other';
+    const group = groups.get(label.toLowerCase()) ?? { label, kobo: 0 };
+    group.kobo += e.amount_kobo;
+    groups.set(label.toLowerCase(), group);
+  }
+  const feedKobo = groups.get('feed')?.kobo ?? 0;
+  groups.delete('feed');
+  const others = [...groups.values()].sort((a, b) => b.kobo - a.kobo);
+  const spentKobo = feedKobo + sum(others, (o) => o.kobo);
+  const salesKobo = sum(alive(records.sales).filter((s) => inRange(s.date, from, to)), (s) => s.amount_kobo);
+  return { feedKobo, others, spentKobo, salesKobo, differenceKobo: salesKobo - spentKobo };
+}
+
 export interface FlockPnl {
   purchaseKobo: number;
   feedKobo: number;

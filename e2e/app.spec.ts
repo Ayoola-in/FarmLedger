@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const PAGES = ['/app', '/app/flocks', '/app/eggs', '/app/feed', '/app/health', '/app/finance', '/app/analytics', '/app/reports', '/app/assistant', '/app/settings'];
+const PAGES = ['/app', '/app/flocks', '/app/eggs', '/app/feed', '/app/health', '/app/finance', '/app/analytics', '/app/reports', '/app/assistant', '/app/calculator', '/app/settings'];
 
 function watchErrors(page: Page): string[] {
   const errors: string[] = [];
@@ -152,6 +152,7 @@ test('landing and every screen pass accessibility checks in both themes', async 
 });
 
 test('no screen scrolls sideways', async ({ page }) => {
+  test.setTimeout(60_000);
   await openDemo(page);
   for (const path of PAGES) {
     await page.goto(path);
@@ -811,4 +812,83 @@ test('assistant: attach a photo, correct the figures it read, and the AI hears a
   const told = bodies[1]!.contents.at(-1)!.parts.find((p) => p.functionResponse)!.functionResponse!.response.result;
   expect(told).toContain('You proposed: 123 eggs collected (3 broken). Saved instead: 132 eggs collected (40 broken).');
   expect(errors).toEqual([]);
+});
+
+test('feed: a daily figure gives a buy-by date, an urgent warning, and survives a reload', async ({ page }) => {
+  const errors = watchErrors(page);
+  await newFarm(page);
+  await page.goto('/app/feed');
+  await page.getByRole('button', { name: 'Record purchase' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Feed type').fill('Layers Mash');
+  await dialog.getByLabel('Quantity (kg)').fill('90');
+  await dialog.getByLabel('Total cost').fill('45000');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toBeHidden();
+  const card = page.getByRole('article', { name: 'Layers Mash' });
+  await expect(card).toContainText('No use recorded');
+  await card.getByRole('button', { name: /Set daily feed/ }).click();
+  await dialog.getByLabel('Average feed per day (kg)').fill('0');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toContainText('Enter the kg used in a day');
+  await dialog.getByLabel('Average feed per day (kg)').fill('30');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(card).toContainText('30 kg a day · about 3 days left');
+  await expect(card).toContainText(/Buy by .+ · Runs out /);
+  await card.getByRole('button', { name: /Change daily feed/ }).click();
+  await dialog.getByLabel('Average feed per day (kg)').fill('50');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(card).toContainText('about 1 day left');
+  await expect(card).toContainText('Buy more today');
+  await page.reload();
+  await expect(card).toContainText('50 kg a day');
+  await page.getByRole('button', { name: /^Notifications/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Notifications' })).toContainText('Layers Mash feed is almost finished');
+  expect(errors).toEqual([]);
+});
+
+test('calculator: works by tapping and by typing', async ({ page }) => {
+  await openDemo(page);
+  await page.goto('/app/calculator');
+  const value = page.locator('.calc-value');
+  for (const key of ['1', '2', 'Multiply', '1', '5', '00', 'Equals']) await page.locator('.calc').getByRole('button', { name: key, exact: true }).click();
+  await expect(value).toHaveText('18,000');
+  await page.keyboard.type('+500');
+  await page.keyboard.press('Enter');
+  await expect(value).toHaveText('18,500');
+  await page.keyboard.type('5/0');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.calc')).toContainText('That sum has no answer');
+});
+
+test('finance totals show feed, everything spent and all sales for a period', async ({ page }) => {
+  await newFarm(page);
+  await addFlock(page, 'Batch One', '100', '200000');
+  await page.goto('/app/finance');
+  await page.getByRole('button', { name: 'Record expense' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Amount').fill('30000');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toBeHidden();
+  const totals = page.getByRole('region', { name: 'Totals' });
+  await expect(totals.getByRole('row', { name: /^Feed/ })).toContainText('₦0');
+  await expect(totals.getByRole('row', { name: /^Total spent/ })).toContainText('₦230,000');
+  await expect(totals.getByRole('row', { name: /^Spent more than sold/ })).toContainText('₦230,000');
+  await totals.getByLabel('Totals period').selectOption('last-month');
+  await expect(totals.getByRole('row', { name: /^Total spent/ })).toContainText('₦0');
+});
+
+test('analytics: a chosen crate price shows when the money comes back, or that it never does', async ({ page }) => {
+  await openDemo(page);
+  await page.goto('/app/analytics');
+  await page.getByRole('tab', { name: 'What if' }).click();
+  const result = page.locator('.payback-result');
+  await page.getByLabel('Price per crate').fill('9000');
+  await expect(result).toContainText(/About \d+ weeks?/);
+  await page.getByLabel('Price per crate').fill('500');
+  await expect(result).toContainText('You never recover it');
+  await expect(result).toContainText('Loss on each crate');
+  await page.getByLabel('Crates sold a week').fill('');
+  await expect(result).toContainText('Enter a price');
 });

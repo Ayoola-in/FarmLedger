@@ -2,12 +2,12 @@ import { CurrencyCircleDollar, PencilSimple, Plus, Receipt, Trash, Users, Whatsa
 import { useMemo, useState } from 'react';
 import { formatDay, startOfMonth } from '../domain/dates';
 import { saleReceipt, toCsv, whatsappLink } from '../domain/exports';
-import { profitAndLoss, saleBalance, salePaid } from '../domain/metrics';
+import { profitAndLoss, saleBalance, salePaid, spendingTotals } from '../domain/metrics';
 import { formatMoney } from '../domain/money';
 import type { Sale } from '../domain/types';
 import { useFarm } from '../ui/farm';
 import { saleCategoryLabel, useForms } from '../ui/forms';
-import { FilterBar, matches, periodRange, type Period } from '../ui/filters';
+import { FilterBar, matches, PERIOD_LABELS, periodRange, type Period } from '../ui/filters';
 import { download, Empty, PageHead, Tile } from '../ui/kit';
 
 type Tab = 'sales' | 'expenses' | 'owed' | 'customers';
@@ -109,6 +109,8 @@ export default function Finance() {
         <Tile label="Profit this month" value={formatMoney(month.profitKobo)} tone={month.profitKobo < 0 ? 'neg' : undefined} />
         <Tile label="Owed by customers" value={formatMoney(totalOwed)} note={`${owing.length} unpaid sale${owing.length === 1 ? '' : 's'}`} />
       </section>
+
+      <Totals />
 
       <div className="segments" role="tablist" aria-label="Finance records">
         {([['sales', 'Sales'], ['expenses', 'Expenses'], ['owed', `Owed (${owing.length})`], ['customers', 'Customers']] as [Tab, string][]).map(([id, label]) => (
@@ -237,5 +239,35 @@ export default function Finance() {
         )}
       </section>
     </div>
+  );
+}
+
+function Totals() {
+  const { records, today } = useFarm();
+  const [period, setPeriod] = useState<Period>('all');
+  const totals = useMemo(() => {
+    const { from, to } = periodRange(period, today);
+    return spendingTotals(records, from, to);
+  }, [records, period, today]);
+  return (
+    <section className="card" aria-labelledby="totals">
+      <div className="card-head">
+        <h2 id="totals">Totals</h2>
+        <select className="input filter-select" style={{ width: 'auto' }} aria-label="Totals period" value={period} onChange={(e) => setPeriod(e.target.value as Period)}>
+          {(Object.keys(PERIOD_LABELS) as Period[]).map((p) => <option key={p} value={p}>{PERIOD_LABELS[p]}</option>)}
+        </select>
+      </div>
+      <div className="table-wrap" style={{ marginTop: 10 }}>
+        <table className="statement">
+          <tbody>
+            <tr><td>Feed</td><td className="r">{formatMoney(totals.feedKobo)}</td></tr>
+            {totals.others.map((o) => <tr key={o.label}><td>{o.label}</td><td className="r">{formatMoney(o.kobo)}</td></tr>)}
+            <tr className="total"><td>Total spent</td><td className="r">{formatMoney(totals.spentKobo)}</td></tr>
+            <tr><td>Total sales</td><td className="r">{formatMoney(totals.salesKobo)}</td></tr>
+            <tr className="total"><td>{totals.differenceKobo < 0 ? 'Spent more than sold' : 'Sold more than spent'}</td><td className={`r ${totals.differenceKobo < 0 ? 'neg' : 'pos'}`}>{formatMoney(Math.abs(totals.differenceKobo))}</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }

@@ -15,6 +15,7 @@ import {
   mortalitySpike,
   profitAndLoss,
   saleBalance,
+  spendingTotals,
 } from './metrics';
 import type { EggLog, Expense, FarmRecords, FeedPurchase, FeedUsage, Flock, MortalityLog, Payment, Sale } from './types';
 
@@ -301,5 +302,24 @@ describe('crateEconomics', () => {
   it('returns nulls when nothing was laid or sold', () => {
     const result = crateEconomics(records(), '2026-02-01', '2026-02-28', 30);
     expect(result).toMatchObject({ cratesLaid: 0, costPerCrateKobo: null, pricePerCrateKobo: null, marginPerCrateKobo: null });
+  });
+});
+
+describe('spendingTotals', () => {
+  it('lists feed first, joins categories typed differently, and stays within the period', () => {
+    const totals = spendingTotals({
+      ...empty,
+      sales: [sale({ amount_kobo: 900 }), sale({ amount_kobo: 50, date: '2025-12-31' })],
+      expenses: [
+        expense({ date: '2026-01-05', category: 'Feed', amount_kobo: 300 }), expense({ date: '2026-01-06', category: 'labour ', amount_kobo: 100 }),
+        expense({ date: '2026-01-07', category: 'Labour', amount_kobo: 100 }), expense({ date: '2026-01-08', category: 'Diesel', amount_kobo: 250 }),
+        expense({ date: '2026-02-08', category: 'Diesel', amount_kobo: 999 }), expense({ date: '2026-01-08', category: 'Diesel', amount_kobo: 7, deleted_at: 'x' }),
+      ],
+    }, '2026-01-01', '2026-01-31');
+    expect(totals.others.map((o) => [o.label.toLowerCase(), o.kobo])).toEqual([['diesel', 250], ['labour', 200]]);
+    expect(totals).toMatchObject({ feedKobo: 300, spentKobo: 750, salesKobo: 900, differenceKobo: 150 });
+  });
+  it('shows zero feed rather than leaving it out', () => {
+    expect(spendingTotals(empty, '2026-01-01', '2026-01-31')).toEqual({ feedKobo: 0, others: [], spentKobo: 0, salesKobo: 0, differenceKobo: 0 });
   });
 });
