@@ -7,6 +7,7 @@ import {
   eggStore,
   eggsCrates,
   feedCostPerKg,
+  expenseBreakdown,
   feedStock,
   flockAgeDays,
   flockPnl,
@@ -15,7 +16,6 @@ import {
   mortalitySpike,
   profitAndLoss,
   saleBalance,
-  spendingTotals,
 } from './metrics';
 import type { EggLog, Expense, FarmRecords, FeedPurchase, FeedUsage, Flock, MortalityLog, Payment, Sale } from './types';
 
@@ -305,21 +305,22 @@ describe('crateEconomics', () => {
   });
 });
 
-describe('spendingTotals', () => {
-  it('lists feed first, joins categories typed differently, and stays within the period', () => {
-    const totals = spendingTotals({
-      ...empty,
-      sales: [sale({ amount_kobo: 900 }), sale({ amount_kobo: 50, date: '2025-12-31' })],
-      expenses: [
-        expense({ date: '2026-01-05', category: 'Feed', amount_kobo: 300 }), expense({ date: '2026-01-06', category: 'labour ', amount_kobo: 100 }),
-        expense({ date: '2026-01-07', category: 'Labour', amount_kobo: 100 }), expense({ date: '2026-01-08', category: 'Diesel', amount_kobo: 250 }),
-        expense({ date: '2026-02-08', category: 'Diesel', amount_kobo: 999 }), expense({ date: '2026-01-08', category: 'Diesel', amount_kobo: 7, deleted_at: 'x' }),
-      ],
-    }, '2026-01-01', '2026-01-31');
-    expect(totals.others.map((o) => [o.label.toLowerCase(), o.kobo])).toEqual([['diesel', 250], ['labour', 200]]);
-    expect(totals).toMatchObject({ feedKobo: 300, spentKobo: 750, salesKobo: 900, differenceKobo: 150 });
+describe('expenseBreakdown', () => {
+  it('joins categories typed differently, gives each a share, biggest first, within the period', () => {
+    const rows = expenseBreakdown([
+      expense({ date: '2026-01-05', category: 'Feed', amount_kobo: 300 }), expense({ date: '2026-01-06', category: 'labour ', amount_kobo: 50 }),
+      expense({ date: '2026-01-07', category: 'Labour', amount_kobo: 50 }), expense({ date: '2026-01-08', category: 'Diesel', amount_kobo: 100 }),
+      expense({ date: '2026-02-08', category: 'Diesel', amount_kobo: 999 }), expense({ date: '2026-01-08', category: 'Diesel', amount_kobo: 7, deleted_at: 'x' }),
+    ], '2026-01-01', '2026-01-31');
+    expect(rows.map((r) => [r.key, r.kobo, r.share])).toEqual([
+      ['feed', 300, 0.6], ['labour', 100, 0.2], ['diesel', 100, 0.2], ['health', 0, 0], ['other', 0, 0],
+    ]);
+    expect(rows[1]?.label).toBe('Labour');
   });
-  it('shows zero feed rather than leaving it out', () => {
-    expect(spendingTotals(empty, '2026-01-01', '2026-01-31')).toEqual({ feedKobo: 0, others: [], spentKobo: 0, salesKobo: 0, differenceKobo: 0 });
+  it('always lists feed, health, labour and other, with no share when nothing is spent', () => {
+    expect(expenseBreakdown([], '2026-01-01', '2026-01-31').map((r) => [r.label, r.kobo, r.share])).toEqual([['Feed', 0, 0], ['Health', 0, 0], ['Labour', 0, 0], ['Other', 0, 0]]);
+  });
+  it('counts an expense with a blank category as Other', () => {
+    expect(expenseBreakdown([expense({ date: '2026-01-05', category: ' ', amount_kobo: 5 })], '2026-01-01', '2026-01-31')[0]).toMatchObject({ key: 'other', label: 'Other', kobo: 5 });
   });
 });

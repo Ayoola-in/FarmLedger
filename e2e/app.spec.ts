@@ -180,9 +180,9 @@ test('new farm: costs, sales and credit add up correctly, and survive a reload',
   await expect(dialog).toBeHidden();
 
   const tile = (label: string) => page.locator('.tile', { hasText: label });
-  await expect(tile('Revenue this month')).toContainText('50,000');
-  await expect(tile('Expenses this month')).toContainText('200,000');
-  await expect(tile('Profit this month')).toContainText('150,000');
+  await expect(tile('Total sales')).toContainText('50,000');
+  await expect(tile('Total expenses')).toContainText('200,000');
+  await expect(tile('Overall loss')).toContainText('150,000');
   await expect(tile('Owed by customers')).toContainText('30,000');
 
   // Can't sell more birds than remain.
@@ -217,8 +217,8 @@ test('new farm: costs, sales and credit add up correctly, and survive a reload',
 
   await page.reload();
   await page.goto('/app/finance');
-  await expect(tile('Expenses this month')).toContainText('300,000');
-  await expect(tile('Profit this month')).toContainText('250,000');
+  await expect(tile('Total expenses')).toContainText('300,000');
+  await expect(tile('Overall loss')).toContainText('250,000');
 });
 
 test('impossible egg counts are blocked, and valid ones update Today', async ({ page }) => {
@@ -408,6 +408,13 @@ test('a worker sees correct bird counts but no money or management tools', async
   await expect(page.getByRole('button', { name: 'Edit' })).toHaveCount(0);
   await expect(page.getByText('10 birds sold')).toBeVisible();
 
+  for (const path of ['/app/feed', '/app/health']) {
+    await page.goto(path);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(page.getByRole('main')).not.toContainText('₦');
+  }
+  await page.goto('/app/flocks');
+  await page.getByRole('link', { name: /Batch One/ }).click();
   await page.getByRole('button', { name: 'Treatment' }).click();
   await expect(page.getByRole('dialog').getByLabel('Cost')).toHaveCount(0);
 
@@ -862,21 +869,74 @@ test('calculator: works by tapping and by typing', async ({ page }) => {
   await expect(page.locator('.calc')).toContainText('That sum has no answer');
 });
 
-test('finance totals show feed, everything spent and all sales for a period', async ({ page }) => {
+test('finance: one period drives everything, and a category opens its expenses', async ({ page }) => {
   await newFarm(page);
   await addFlock(page, 'Batch One', '100', '200000');
   await page.goto('/app/finance');
   await page.getByRole('button', { name: 'Record expense' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Amount').fill('30000');
+  await dialog.getByLabel('Paid to').fill('Musa');
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog).toBeHidden();
-  const totals = page.getByRole('region', { name: 'Totals' });
-  await expect(totals.getByRole('row', { name: /^Feed/ })).toContainText('₦0');
-  await expect(totals.getByRole('row', { name: /^Total spent/ })).toContainText('₦230,000');
-  await expect(totals.getByRole('row', { name: /^Spent more than sold/ })).toContainText('₦230,000');
-  await totals.getByLabel('Totals period').selectOption('last-month');
-  await expect(totals.getByRole('row', { name: /^Total spent/ })).toContainText('₦0');
+  const tile = (label: string) => page.locator('.tile', { hasText: label });
+  await expect(tile('Total expenses')).toContainText('₦230,000');
+  await expect(tile('Overall loss')).toContainText('₦230,000');
+  const spend = page.getByRole('region', { name: 'Where your money went' });
+  await expect(spend.getByRole('button', { name: /^Health/ })).toContainText('₦0');
+  await expect(spend.getByRole('button', { name: /^Labour/ })).toContainText('13%');
+  await spend.getByRole('button', { name: /^Labour/ }).click();
+  await expect(page.getByRole('tab', { name: 'Expenses' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.rtable tbody tr')).toHaveCount(1);
+
+  // Cards show the details, and the choice is kept.
+  await page.getByRole('button', { name: 'Cards' }).click();
+  const card = page.locator('.record-card');
+  await expect(card).toHaveCount(1);
+  await expect(card).toContainText('₦30,000');
+  await expect(card).toContainText('Musa');
+  await page.reload();
+  await page.getByRole('tab', { name: 'Expenses' }).click();
+  await expect(card).toHaveCount(2);
+  // A linked cost opens the record it belongs to.
+  await page.getByRole('button', { name: 'Edit flock' }).click();
+  await expect(dialog.getByLabel('Total purchase cost')).toHaveValue('200000');
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await page.getByLabel('Period').selectOption('last-month');
+  await expect(tile('Total expenses')).toContainText('₦0');
+  await expect(page.getByText('Nothing matches these filters.')).toBeVisible();
+});
+
+test('list rows on feed keep their edit and delete buttons in view', async ({ page }) => {
+  await openDemo(page);
+  await page.goto('/app/feed');
+  await expect(page.locator('.table-wrap')).toHaveCount(2);
+  const hidden = await page.locator('.table-wrap').evaluateAll((els) => els.map((el) => el.scrollWidth - el.clientWidth));
+  expect(hidden).toEqual([0, 0]);
+});
+
+test('card view is accessible and fits the screen, with costs on feed and health', async ({ page }, info) => {
+  test.setTimeout(90_000);
+  const errors = watchErrors(page);
+  await openDemo(page);
+  await page.evaluate(() => localStorage.setItem('farmledger.record-view', 'cards'));
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate((t) => localStorage.setItem('farmledger-theme', t), theme);
+    for (const [path, tab] of [['/app/finance', 'Sales'], ['/app/finance', 'Expenses'], ['/app/feed', ''], ['/app/health', '']] as const) {
+      await page.goto(path);
+      if (tab) await page.getByRole('tab', { name: tab }).click();
+      await expect(page.locator('.record-card').first()).toContainText('₦');
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(overflow, path).toBeLessThanOrEqual(0);
+      const { violations } = await new AxeBuilder({ page }).analyze();
+      expect(violations.map((v) => `${theme} ${path}: ${v.id}: ${v.nodes[0]?.target}`)).toEqual([]);
+      await page.screenshot({ path: `e2e-shots/${info.project.name}-cards-${theme}-${path.slice(5)}${tab}.png` , fullPage: true });
+    }
+  }
+  await page.goto('/app/feed');
+  await expect(page.locator('.tile', { hasText: 'Total spent on feed' })).toContainText('₦10,271,000');
+  await expect(page.locator('.record-card').first()).toContainText('Price per kg');
+  expect(errors).toEqual([]);
 });
 
 test('analytics: a chosen crate price shows when the money comes back, or that it never does', async ({ page }) => {

@@ -692,3 +692,34 @@ details.table-view summary { cursor: pointer; color: var(--ink-2); min-height: 3
 .calc-key:hover { background: var(--surface-2); }
 .calc-key.op { background: var(--brand-soft); color: var(--brand); }
 .calc-key.equals { background: var(--brand); border-color: var(--brand); color: var(--on-brand); }
+
+/* List or card view of records */
+.records-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; scroll-margin-top: 76px; }
+.records-head .segments[role='tablist'] { flex: 1 1 auto; }
+.view-toggle .segment { gap: 6px; }
+.record-cards { list-style: none; margin: 0; padding: 16px; display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); }
+.record-card { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius); min-width: 0; }
+.record-card-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; overflow-wrap: anywhere; }
+.record-card-amount { font-weight: 650; font-size: 1.1rem; }
+.record-card dl { margin: 4px 0 0; display: grid; gap: 4px; font-size: 0.9rem; }
+.record-card dl div { display: flex; justify-content: space-between; gap: 14px; }
+.record-card dt { color: var(--ink-2); flex: none; }
+.record-card dd { margin: 0; text-align: right; overflow-wrap: anywhere; min-width: 0; }
+.record-card .actions { margin-top: auto; padding-top: 8px; gap: 8px; justify-content: flex-start; flex-wrap: wrap; }
+
+/* Where your money went */
+.spend-list { list-style: none; margin: 10px 0 0; padding: 0; }
+.spend-row { width: 100%; min-height: 48px; padding: 8px 20px; display: grid; grid-template-columns: minmax(70px, 1fr) minmax(0, 2fr) 130px 44px 15px; align-items: center; gap: 12px; border: 0; border-top: 1px solid var(--line); background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.spend-row:hover:enabled { background: var(--hover); }
+.spend-row:disabled { cursor: default; color: var(--ink-2); }
+.spend-row:disabled > svg { visibility: hidden; }
+.spend-list li:last-child .spend-row { border-radius: 0 0 var(--radius) var(--radius); }
+.spend-label { font-weight: 600; overflow-wrap: anywhere; }
+.spend-bar { height: 8px; border-radius: 99px; background: var(--surface-2); overflow: hidden; }
+.spend-bar i { display: block; height: 100%; border-radius: 99px; background: var(--chart-1); }
+.spend-amount { text-align: right; font-weight: 650; }
+.spend-share { text-align: right; font-size: 0.85rem; }
+@media (max-width: 639px) {
+  .spend-row { grid-template-columns: minmax(0, 1fr) auto 40px 15px; gap: 10px; }
+  .spend-bar { display: none; }
+}
