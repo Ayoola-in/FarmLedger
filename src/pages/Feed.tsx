@@ -139,8 +139,8 @@ export default function Feed() {
                 <tbody>
                   {purchases.map((p) => (
                     <tr key={p.id}>
-                      <td className="show-sm">{formatDay(p.date)}{p.supplier && ` · ${p.supplier}`}</td>
                       <td className="c-main">{p.feed_type}<div className="small muted hide-sm">{formatDay(p.date)}{p.supplier && ` · ${p.supplier}`}</div></td>
+                      <td className="show-sm">{formatDay(p.date)}{p.supplier && ` · ${p.supplier}`}</td>
                       <td className="r c-end">{p.quantity_kg.toLocaleString()}<span className="show-sm"> kg</span></td>
                       {canManage && <td className="r c-end2">{costs.has(p.id) ? formatMoney(costs.get(p.id)!) : '–'}</td>}
                       <td className="c-act">
