@@ -2,10 +2,13 @@ import { Grains, PencilSimple, Plus, Trash } from '@phosphor-icons/react';
 import { useMemo, useState } from 'react';
 import { formatDay } from '../domain/dates';
 import { URGENT_FEED_DAYS } from '../domain/health';
-import { feedStock } from '../domain/metrics';
+import { feedStock, linkedCosts } from '../domain/metrics';
+import { formatMoney } from '../domain/money';
 import { useFarm } from '../ui/farm';
 import { useForms } from '../ui/forms';
 import { Empty, PageHead } from '../ui/kit';
+import { RecordCard, RecordCards, useRecordView, ViewToggle } from '../ui/records';
+import { SpendTiles } from '../ui/SpendTiles';
 
 const PAGE = 20;
 const kgText = (kg: number) => kg.toLocaleString(undefined, { maximumFractionDigits: kg < 10 ? 1 : 0 });
@@ -22,6 +25,8 @@ export default function Feed() {
   const purchases = allPurchases.slice(0, purchaseLimit);
   const usage = allUsage.slice(0, usageLimit);
   const flockName = new Map(records.flocks.map((f) => [f.id, f.name]));
+  const costs = useMemo(() => linkedCosts(records.expenses, 'feed_purchase'), [records.expenses]);
+  const [view, setView] = useRecordView();
   const low = workspace.farm.low_feed_days;
 
   return (
@@ -68,6 +73,8 @@ export default function Feed() {
         </section>
       )}
 
+      <SpendTiles category="Feed" />
+
       <div className="grid-2">
         <section className="card">
           <div className="card-head"><h2>Recent use</h2></div>
@@ -101,18 +108,41 @@ export default function Feed() {
           )}
         </section>
         <section className="card">
-          <div className="card-head"><h2>Purchases</h2></div>
-          {purchases.length === 0 ? <p className="card-pad muted">Nothing recorded yet.</p> : (
+          <div className="card-head"><h2>Purchases</h2>{purchases.length > 0 && <ViewToggle view={view} onChange={setView} />}</div>
+          {purchases.length === 0 ? <p className="card-pad muted">Nothing recorded yet.</p> : view === 'cards' ? (
+            <RecordCards>
+              {purchases.map((p) => {
+                const cost = costs.get(p.id);
+                return (
+                  <RecordCard
+                    key={p.id}
+                    title={p.feed_type}
+                    amount={canManage ? (cost === undefined ? 'No cost' : formatMoney(cost)) : undefined}
+                    sub={formatDay(p.date)}
+                    details={[
+                      ['Quantity', `${p.quantity_kg.toLocaleString()} kg`],
+                      ['Price per kg', canManage && cost !== undefined && p.quantity_kg > 0 ? formatMoney(Math.round(cost / p.quantity_kg)) : null],
+                      ['Supplier', p.supplier],
+                    ]}
+                    actions={canManage && <>
+                      <button type="button" className="btn btn-sm" aria-label="Edit purchase" onClick={() => forms.open({ type: 'feed-purchase', record: p })}>Edit</button>
+                      <button type="button" className="btn btn-sm" aria-label="Delete purchase" onClick={() => void remove('feed_purchases', p.id, 'Feed purchase')}>Delete</button>
+                    </>}
+                  />
+                );
+              })}
+            </RecordCards>
+          ) : (
             <div className="table-wrap">
               <table className="rtable">
-                <thead><tr><th>Date</th><th>Type</th><th className="hide-sm">Supplier</th><th className="r">Kg</th><th><span className="sr-only">Actions</span></th></tr></thead>
+                <thead><tr><th>Purchase</th><th className="r">Kg</th>{canManage && <th className="r">Cost</th>}<th><span className="sr-only">Actions</span></th></tr></thead>
                 <tbody>
                   {purchases.map((p) => (
                     <tr key={p.id}>
-                      <td className="nowrap">{formatDay(p.date)}{p.supplier && <span className="show-sm"> · {p.supplier}</span>}</td>
-                      <td className="c-main">{p.feed_type}</td>
-                      <td className="hide-sm">{p.supplier ?? '–'}</td>
+                      <td className="c-main">{p.feed_type}<div className="small muted hide-sm">{formatDay(p.date)}{p.supplier && ` · ${p.supplier}`}</div></td>
+                      <td className="show-sm">{formatDay(p.date)}{p.supplier && ` · ${p.supplier}`}</td>
                       <td className="r c-end">{p.quantity_kg.toLocaleString()}<span className="show-sm"> kg</span></td>
+                      {canManage && <td className="r c-end2">{costs.has(p.id) ? formatMoney(costs.get(p.id)!) : '–'}</td>}
                       <td className="c-act">
                         {canManage && (
                           <div className="actions">

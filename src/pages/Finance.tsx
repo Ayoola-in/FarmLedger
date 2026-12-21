@@ -1,23 +1,20 @@
-import { CurrencyCircleDollar, PencilSimple, Plus, Receipt, Trash, Users, WhatsappLogo } from '@phosphor-icons/react';
-import { useMemo, useState } from 'react';
-import { formatDay, startOfMonth } from '../domain/dates';
+import { CaretRight, CurrencyCircleDollar, PencilSimple, Plus, Receipt, Trash, Users, WhatsappLogo } from '@phosphor-icons/react';
+import { useMemo, useRef, useState } from 'react';
+import { formatDay } from '../domain/dates';
 import { saleReceipt, toCsv, whatsappLink } from '../domain/exports';
-import { profitAndLoss, saleBalance, salePaid, spendingTotals } from '../domain/metrics';
+import { categoryKey, expenseBreakdown, profitAndLoss, saleBalance, salePaid } from '../domain/metrics';
 import { formatMoney } from '../domain/money';
-import type { Sale } from '../domain/types';
+import type { Expense, Sale } from '../domain/types';
 import { useFarm } from '../ui/farm';
 import { saleCategoryLabel, useForms } from '../ui/forms';
 import { FilterBar, matches, PERIOD_LABELS, periodRange, type Period } from '../ui/filters';
+import { RecordCard, RecordCards, useRecordView, ViewToggle } from '../ui/records';
 import { download, Empty, PageHead, Tile } from '../ui/kit';
 
 type Tab = 'sales' | 'expenses' | 'owed' | 'customers';
 const PAGE = 25;
 
-const LINK_NOTE: Record<string, string> = {
-  flock: 'Change this cost by editing the flock.',
-  feed_purchase: 'Change this cost by editing the feed purchase.',
-  health_event: 'Change this cost by editing the treatment.',
-};
+const percent = (share: number) => (share > 0 && share < 0.01 ? '<1%' : `${Math.round(share * 100)}%`);
 
 export default function Finance() {
   const { records, today, remove, workspace } = useFarm();
@@ -29,19 +26,24 @@ export default function Finance() {
   const [kind, setKind] = useState('');
 
   const customer = useMemo(() => new Map(records.customers.map((c) => [c.id, c])), [records.customers]);
-  const month = useMemo(() => profitAndLoss(records, startOfMonth(today), today), [records, today]);
   const sales = useMemo(() => [...records.sales].sort((a, b) => b.date.localeCompare(a.date)), [records.sales]);
   const expenses = useMemo(() => [...records.expenses].sort((a, b) => b.date.localeCompare(a.date)), [records.expenses]);
-  const owing = useMemo(() => sales.filter((s) => saleBalance(s, records.payments) > 0), [sales, records.payments]);
-  const totalOwed = owing.reduce((n, s) => n + saleBalance(s, records.payments), 0);
+  const range = useMemo(() => periodRange(period, today), [period, today]);
+  const totals = useMemo(() => profitAndLoss(records, range.from, range.to), [records, range]);
+  const groups = useMemo(() => expenseBreakdown(records.expenses, range.from, range.to), [records.expenses, range]);
+  const owing = useMemo(
+    () => sales.filter((s) => s.date >= range.from && s.date <= range.to && saleBalance(s, records.payments) > 0),
+    [sales, records.payments, range],
+  );
+  const [view, setView] = useRecordView();
+  const recordsTop = useRef<HTMLDivElement>(null);
 
-  const range = periodRange(period, today);
   const buyerName = (sale: Sale) => (sale.customer_id ? customer.get(sale.customer_id)?.name : undefined) ?? 'Walk-in';
   const shownSales = sales.filter((s) => s.date >= range.from && s.date <= range.to && (!kind || s.category === kind)
     && matches(query, s.description, buyerName(s), saleCategoryLabel(s.category)));
-  const shownExpenses = expenses.filter((e) => e.date >= range.from && e.date <= range.to && (!kind || e.category === kind)
+  const shownExpenses = expenses.filter((e) => e.date >= range.from && e.date <= range.to && (!kind || categoryKey(e.category) === kind)
     && matches(query, e.category, e.description, e.vendor));
-  const expenseCategories = [...new Set(expenses.map((e) => e.category))].sort();
+  const expenseCategories = [...new Map(expenses.map((e) => [categoryKey(e.category), e.category.trim() || 'Other']))].sort((a, b) => a[1].localeCompare(b[1]));
   const shownTotal = tab === 'sales'
     ? shownSales.reduce((n, s) => n + s.amount_kobo, 0)
     : shownExpenses.reduce((n, e) => n + e.amount_kobo, 0);
@@ -62,12 +64,33 @@ export default function Finance() {
       ]), 'text/csv;charset=utf-8');
     }
   };
+  const showCategory = (key: string) => {
+    setTab('expenses');
+    setKind(key);
+    setQuery('');
+    setLimit(PAGE);
+    recordsTop.current?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  };
+  /** Opens a cost where it was entered: its own form, or the purchase, treatment or flock it belongs to. */
+  const openExpense = (e: Expense): { label: string; run: () => void } | null => {
+    const find = <T extends { id: string }>(rows: T[]) => rows.find((row) => row.id === e.source_id);
+    if (!e.source_table) return { label: 'Edit', run: () => forms.open({ type: 'expense', record: e }) };
+    if (e.source_table === 'feed_purchase') {
+      const record = find(records.feed_purchases);
+      return record ? { label: 'Edit feed purchase', run: () => forms.open({ type: 'feed-purchase', record }) } : null;
+    }
+    if (e.source_table === 'health_event') {
+      const record = find(records.health_events);
+      return record ? { label: 'Edit treatment', run: () => forms.open({ type: 'health', record }) } : null;
+    }
+    const record = find(records.flocks);
+    return record ? { label: 'Edit flock', run: () => forms.open({ type: 'flock', record }) } : null;
+  };
   const filtering = query.trim() !== '' || period !== 'all' || kind !== '';
   const filterBar = (count: number, noun: string, options: { value: string; label: string }[]) => (
     <FilterBar
       search={{ value: query, onChange: (v) => { setQuery(v); setLimit(PAGE); }, placeholder: tab === 'sales' ? 'Search customer or note' : 'Search category, payee or note' }}
       select={{ label: 'Category', value: kind, onChange: (v) => { setKind(v); setLimit(PAGE); }, options: [{ value: '', label: 'All categories' }, ...options] }}
-      period={{ value: period, onChange: (v) => { setPeriod(v); setLimit(PAGE); } }}
       onExport={count > 0 ? exportCsv : undefined}
       summary={filtering ? <>{count} {noun}{count === 1 ? '' : 's'} · <strong className="num">{formatMoney(shownTotal)}</strong></> : undefined}
     />
@@ -103,19 +126,44 @@ export default function Finance() {
         <button type="button" className="btn btn-primary" onClick={() => forms.open({ type: 'sale' })}><Plus size={18} weight="bold" />Record sale</button>
       </PageHead>
 
-      <section className="grid-tiles" aria-label="This month">
-        <Tile label="Revenue this month" value={formatMoney(month.revenueKobo)} />
-        <Tile label="Expenses this month" value={formatMoney(month.expensesKobo)} />
-        <Tile label="Profit this month" value={formatMoney(month.profitKobo)} tone={month.profitKobo < 0 ? 'neg' : undefined} />
-        <Tile label="Owed by customers" value={formatMoney(totalOwed)} note={`${owing.length} unpaid sale${owing.length === 1 ? '' : 's'}`} />
+      <div>
+        <select className="input" style={{ width: 'auto', maxWidth: '100%' }} aria-label="Period" value={period} onChange={(e) => { setPeriod(e.target.value as Period); setLimit(PAGE); }}>
+          {(Object.keys(PERIOD_LABELS) as Period[]).map((p) => <option key={p} value={p}>{PERIOD_LABELS[p]}</option>)}
+        </select>
+      </div>
+
+      <section className="grid-tiles" aria-label="Overall figures">
+        <Tile label="Total sales" value={formatMoney(totals.revenueKobo)} />
+        <Tile label="Total expenses" value={formatMoney(totals.expensesKobo)} />
+        <Tile label={totals.profitKobo < 0 ? 'Overall loss' : 'Overall profit'} value={formatMoney(Math.abs(totals.profitKobo))} tone={totals.profitKobo < 0 ? 'neg' : undefined} note="Sales less everything spent" />
+        <Tile label="Owed by customers" value={formatMoney(totals.owedKobo)} note={`${owing.length} unpaid sale${owing.length === 1 ? '' : 's'}`} />
       </section>
 
-      <Totals />
+      <section className="card" aria-labelledby="money-went">
+        <div className="card-head"><div><h2 id="money-went">Where your money went</h2><p className="card-sub">{PERIOD_LABELS[period]}. Tap one to see each expense.</p></div></div>
+        <ul className="spend-list">
+          {groups.map((g) => (
+            <li key={g.key}>
+              <button type="button" className="spend-row" disabled={g.kobo === 0} onClick={() => showCategory(g.key)}>
+                <span className="spend-label">{g.label}</span>
+                <span className="spend-bar" aria-hidden="true"><i style={{ width: `${g.share * 100}%` }} /></span>
+                <span className="spend-amount num">{formatMoney(g.kobo)}</span>
+                <span className="spend-share num muted">{percent(g.share)}</span>
+                <CaretRight size={15} className="muted" aria-hidden="true" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
 
+      <div className="records-head" ref={recordsTop}>
       <div className="segments" role="tablist" aria-label="Finance records">
         {([['sales', 'Sales'], ['expenses', 'Expenses'], ['owed', `Owed (${owing.length})`], ['customers', 'Customers']] as [Tab, string][]).map(([id, label]) => (
           <button key={id} type="button" role="tab" className="segment" aria-selected={tab === id} onClick={() => { setTab(id); setLimit(PAGE); setKind(''); }}>{label}</button>
         ))}
+      </div>
+
+        {(tab === 'sales' || tab === 'expenses') && <ViewToggle view={view} onChange={setView} />}
       </div>
 
       <section className="card">
@@ -123,7 +171,35 @@ export default function Finance() {
           <Empty icon={<CurrencyCircleDollar size={26} />} title="No sales yet" body="Record a sale to start tracking revenue and who owes you." />
         ) : (<>
           {filterBar(shownSales.length, 'sale', (['eggs', 'birds', 'manure', 'other'] as const).map((c) => ({ value: c, label: saleCategoryLabel(c) })))}
-          {shownSales.length === 0 ? noMatch : (
+          {shownSales.length === 0 ? noMatch : view === 'cards' ? (
+            <RecordCards>
+              {shownSales.slice(0, limit).map((sale) => {
+                const balance = saleBalance(sale, records.payments);
+                return (
+                  <RecordCard
+                    key={sale.id}
+                    title={saleLabel(sale)}
+                    amount={formatMoney(sale.amount_kobo)}
+                    sub={formatDay(sale.date)}
+                    badge={balance > 0 ? <span className="badge warn">{formatMoney(balance)} owed</span> : <span className="badge good">Paid</span>}
+                    details={[
+                      ['Customer', buyerName(sale)],
+                      ['Category', saleCategoryLabel(sale.category)],
+                      [sale.category === 'eggs' ? 'Crates' : 'Quantity', sale.quantity.toLocaleString()],
+                      [sale.category === 'eggs' ? 'Price per crate' : 'Price each', sale.quantity > 0 ? formatMoney(Math.round(sale.amount_kobo / sale.quantity / 100) * 100) : null],
+                      ['Paid', balance > 0 ? formatMoney(salePaid(sale, records.payments)) : null],
+                      ['Flock', sale.flock_id ? flockName.get(sale.flock_id) ?? 'Removed flock' : null],
+                    ]}
+                    actions={<>
+                      <a className="btn btn-sm" href={shareLink(sale)} target="_blank" rel="noreferrer" aria-label={`Send receipt for ${saleLabel(sale)} on WhatsApp`}><WhatsappLogo size={16} />Receipt</a>
+                      <button type="button" className="btn btn-sm" aria-label={`Edit ${saleLabel(sale)}`} onClick={() => forms.open({ type: 'sale', record: sale })}>Edit</button>
+                      <button type="button" className="btn btn-sm" aria-label={`Delete ${saleLabel(sale)}`} onClick={() => void remove('sales', sale.id, 'Sale')}>Delete</button>
+                    </>}
+                  />
+                );
+              })}
+            </RecordCards>
+          ) : (
           <div className="table-wrap">
             <table className="rtable">
               <thead><tr><th>Date</th><th>Sale</th><th className="hide-sm">Customer</th><th className="r">Total</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
@@ -156,30 +232,48 @@ export default function Finance() {
         {tab === 'expenses' && (expenses.length === 0 ? (
           <Empty icon={<Receipt size={26} />} title="No expenses yet" body="Flock, feed and treatment costs appear here automatically. Add anything else, like wages or diesel." />
         ) : (<>
-          {filterBar(shownExpenses.length, 'expense', expenseCategories.map((c) => ({ value: c, label: c })))}
-          {shownExpenses.length === 0 ? noMatch : (
+          {filterBar(shownExpenses.length, 'expense', expenseCategories.map(([value, label]) => ({ value, label })))}
+          {shownExpenses.length === 0 ? noMatch : view === 'cards' ? (
+            <RecordCards>
+              {shownExpenses.slice(0, limit).map((expense) => {
+                const edit = openExpense(expense);
+                return (
+                  <RecordCard
+                    key={expense.id}
+                    title={expense.category}
+                    amount={formatMoney(expense.amount_kobo)}
+                    sub={`${formatDay(expense.date)} · ${expense.flock_id ? flockName.get(expense.flock_id) ?? 'Removed flock' : 'Whole farm'}`}
+                    details={[['Paid to', expense.vendor], ['Note', expense.description]]}
+                    actions={<>
+                      {edit && <button type="button" className="btn btn-sm" aria-label={expense.source_table ? undefined : `Edit ${expense.category} expense`} onClick={edit.run}>{edit.label}</button>}
+                      {!expense.source_table && <button type="button" className="btn btn-sm" aria-label={`Delete ${expense.category} expense`} onClick={() => void remove('expenses', expense.id, 'Expense')}>Delete</button>}
+                    </>}
+                  />
+                );
+              })}
+            </RecordCards>
+          ) : (
           <div className="table-wrap">
             <table className="rtable">
               <thead><tr><th>Date</th><th>Category</th><th className="hide-sm">Details</th><th className="r">Amount</th><th><span className="sr-only">Actions</span></th></tr></thead>
               <tbody>
-                {shownExpenses.slice(0, limit).map((expense) => (
-                  <tr key={expense.id}>
-                    <td className="nowrap">{formatDay(expense.date)}{(expense.description || expense.vendor) && <span className="show-sm"> · {expense.description || expense.vendor}</span>}</td>
-                    <td className="c-main">{expense.category}</td>
-                    <td className="hide-sm">{expense.description || expense.vendor || '–'}</td>
-                    <td className="r c-end">{formatMoney(expense.amount_kobo)}</td>
-                    <td className="c-act">
-                      {expense.source_table ? (
-                        <span className="small muted" title={LINK_NOTE[expense.source_table]}>Linked</span>
-                      ) : (
+                {shownExpenses.slice(0, limit).map((expense) => {
+                  const edit = openExpense(expense);
+                  return (
+                    <tr key={expense.id}>
+                      <td className="nowrap">{formatDay(expense.date)}{(expense.description || expense.vendor) && <span className="show-sm"> · {expense.description || expense.vendor}</span>}</td>
+                      <td className="c-main">{expense.category}</td>
+                      <td className="hide-sm">{expense.description || expense.vendor || '–'}</td>
+                      <td className="r c-end">{formatMoney(expense.amount_kobo)}</td>
+                      <td className="c-act">
                         <div className="actions">
-                          <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label={`Edit ${expense.category} expense`} onClick={() => forms.open({ type: 'expense', record: expense })}><PencilSimple size={17} /></button>
-                          <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label={`Delete ${expense.category} expense`} onClick={() => void remove('expenses', expense.id, 'Expense')}><Trash size={17} /></button>
+                          {edit && <button type="button" className="btn btn-ghost btn-sm btn-icon" title={edit.label} aria-label={expense.source_table ? `${edit.label}: ${expense.description ?? expense.category}` : `Edit ${expense.category} expense`} onClick={edit.run}><PencilSimple size={17} /></button>}
+                          {!expense.source_table && <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label={`Delete ${expense.category} expense`} onClick={() => void remove('expenses', expense.id, 'Expense')}><Trash size={17} /></button>}
                         </div>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -239,35 +333,5 @@ export default function Finance() {
         )}
       </section>
     </div>
-  );
-}
-
-function Totals() {
-  const { records, today } = useFarm();
-  const [period, setPeriod] = useState<Period>('all');
-  const totals = useMemo(() => {
-    const { from, to } = periodRange(period, today);
-    return spendingTotals(records, from, to);
-  }, [records, period, today]);
-  return (
-    <section className="card" aria-labelledby="totals">
-      <div className="card-head">
-        <h2 id="totals">Totals</h2>
-        <select className="input filter-select" style={{ width: 'auto' }} aria-label="Totals period" value={period} onChange={(e) => setPeriod(e.target.value as Period)}>
-          {(Object.keys(PERIOD_LABELS) as Period[]).map((p) => <option key={p} value={p}>{PERIOD_LABELS[p]}</option>)}
-        </select>
-      </div>
-      <div className="table-wrap" style={{ marginTop: 10 }}>
-        <table className="statement">
-          <tbody>
-            <tr><td>Feed</td><td className="r">{formatMoney(totals.feedKobo)}</td></tr>
-            {totals.others.map((o) => <tr key={o.label}><td>{o.label}</td><td className="r">{formatMoney(o.kobo)}</td></tr>)}
-            <tr className="total"><td>Total spent</td><td className="r">{formatMoney(totals.spentKobo)}</td></tr>
-            <tr><td>Total sales</td><td className="r">{formatMoney(totals.salesKobo)}</td></tr>
-            <tr className="total"><td>{totals.differenceKobo < 0 ? 'Spent more than sold' : 'Sold more than spent'}</td><td className={`r ${totals.differenceKobo < 0 ? 'neg' : 'pos'}`}>{formatMoney(Math.abs(totals.differenceKobo))}</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
   );
 }

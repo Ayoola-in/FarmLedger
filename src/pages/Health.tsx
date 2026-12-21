@@ -2,9 +2,13 @@ import { CheckCircle, FirstAidKit, PencilSimple, Plus, Trash, WarningCircle } fr
 import { useMemo, useState } from 'react';
 import { formatDay } from '../domain/dates';
 import { dosesDue } from '../domain/health';
+import { linkedCosts } from '../domain/metrics';
+import { formatMoney } from '../domain/money';
 import { useFarm } from '../ui/farm';
 import { useForms } from '../ui/forms';
 import { Empty, PageHead } from '../ui/kit';
+import { RecordCard, RecordCards, useRecordView, ViewToggle } from '../ui/records';
+import { SpendTiles } from '../ui/SpendTiles';
 
 function dueText(days: number): string {
   if (days < 0) return `${-days} day${days === -1 ? '' : 's'} overdue`;
@@ -20,6 +24,8 @@ export default function Health() {
   const allEvents = useMemo(() => [...records.health_events].sort((a, b) => b.date.localeCompare(a.date)), [records.health_events]);
   const events = allEvents.slice(0, limit);
   const schedule = [...records.schedule_items].sort((a, b) => a.age_days - b.age_days);
+  const costs = useMemo(() => linkedCosts(records.expenses, 'health_event'), [records.expenses]);
+  const [view, setView] = useRecordView();
   const flockName = new Map(records.flocks.map((f) => [f.id, f.name]));
 
   return (
@@ -53,10 +59,28 @@ export default function Health() {
         )}
       </section>
 
+      <SpendTiles category="Health" />
+
       <div className="grid-2">
         <section className="card">
-          <div className="card-head"><h2>Treatment history</h2></div>
-          {events.length === 0 ? <p className="card-pad muted">No treatments recorded yet.</p> : (
+          <div className="card-head"><h2>Treatment history</h2>{events.length > 0 && <ViewToggle view={view} onChange={setView} />}</div>
+          {events.length === 0 ? <p className="card-pad muted">No treatments recorded yet.</p> : view === 'cards' ? (
+            <RecordCards>
+              {events.map((event) => (
+                <RecordCard
+                  key={event.id}
+                  title={event.product}
+                  amount={canManage ? (costs.has(event.id) ? formatMoney(costs.get(event.id)!) : 'No cost') : undefined}
+                  sub={formatDay(event.date)}
+                  details={[['Flock', flockName.get(event.flock_id) ?? 'Removed flock'], ['Type', event.kind === 'vaccine' ? 'Vaccine' : 'Medication'], ['Note', event.notes]]}
+                  actions={canEdit(event) && <>
+                    <button type="button" className="btn btn-sm" aria-label={`Edit ${event.product}`} onClick={() => forms.open({ type: 'health', record: event })}>Edit</button>
+                    <button type="button" className="btn btn-sm" aria-label={`Delete ${event.product}`} onClick={() => void remove('health_events', event.id, 'Treatment')}>Delete</button>
+                  </>}
+                />
+              ))}
+            </RecordCards>
+          ) : (
             <ul className="list" style={{ marginTop: 8 }}>
               {events.map((event) => (
                 <li key={event.id}>
@@ -64,6 +88,7 @@ export default function Health() {
                     <strong>{event.product}</strong>
                     <div className="small muted">{flockName.get(event.flock_id) ?? 'Removed flock'} · {formatDay(event.date)}</div>
                   </div>
+                  {costs.has(event.id) && canManage && <span className="num nowrap">{formatMoney(costs.get(event.id)!)}</span>}
                   {canEdit(event) && (
                     <div className="actions">
                       <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label={`Edit ${event.product}`} onClick={() => forms.open({ type: 'health', record: event })}><PencilSimple size={17} /></button>

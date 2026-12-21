@@ -258,32 +258,35 @@ export function profitAndLoss(
   };
 }
 
-export interface SpendingTotals {
-  feedKobo: number;
-  /** Every other category, biggest first. */
-  others: { label: string; kobo: number }[];
-  spentKobo: number;
-  salesKobo: number;
-  /** Sales less spending. */
-  differenceKobo: number;
+export interface ExpenseGroup {
+  key: string;
+  label: string;
+  kobo: number;
+  /** Part of all spending in the period, 0 to 1. */
+  share: number;
 }
 
-/** Where the money went. Categories are typed by hand, so "labour" and "Labour" are one. */
-export function spendingTotals(records: Pick<FarmRecords, 'sales' | 'expenses'>, from: Day, to: Day): SpendingTotals {
-  const groups = new Map<string, { label: string; kobo: number }>();
-  for (const e of alive(records.expenses)) {
+/** Categories are typed by hand, so "labour " and "Labour" are one. */
+export const categoryKey = (category: string): string => category.trim().toLowerCase() || 'other';
+
+/** Where the money went, biggest first. The main costs are listed even when nothing was spent on them. */
+export function expenseBreakdown(expenses: Expense[], from: Day, to: Day): ExpenseGroup[] {
+  const groups = new Map(['Feed', 'Health', 'Labour', 'Other'].map((label) => [categoryKey(label), { key: categoryKey(label), label, kobo: 0 }]));
+  for (const e of alive(expenses)) {
     if (!inRange(e.date, from, to)) continue;
-    const label = e.category.trim() || 'Other';
-    const group = groups.get(label.toLowerCase()) ?? { label, kobo: 0 };
+    const key = categoryKey(e.category);
+    const group = groups.get(key) ?? { key, label: e.category.trim(), kobo: 0 };
     group.kobo += e.amount_kobo;
-    groups.set(label.toLowerCase(), group);
+    groups.set(key, group);
   }
-  const feedKobo = groups.get('feed')?.kobo ?? 0;
-  groups.delete('feed');
-  const others = [...groups.values()].sort((a, b) => b.kobo - a.kobo);
-  const spentKobo = feedKobo + sum(others, (o) => o.kobo);
-  const salesKobo = sum(alive(records.sales).filter((s) => inRange(s.date, from, to)), (s) => s.amount_kobo);
-  return { feedKobo, others, spentKobo, salesKobo, differenceKobo: salesKobo - spentKobo };
+  const rows = [...groups.values()];
+  const total = sum(rows, (r) => r.kobo);
+  return rows.map((r) => ({ ...r, share: total > 0 ? r.kobo / total : 0 })).sort((a, b) => b.kobo - a.kobo);
+}
+
+/** What each record of one kind cost, by record ID, from its linked expense. */
+export function linkedCosts(expenses: Expense[], source: NonNullable<Expense['source_table']>): Map<string, number> {
+  return new Map(alive(expenses).flatMap((e) => (e.source_table === source && e.source_id ? [[e.source_id, e.amount_kobo] as const] : [])));
 }
 
 export interface FlockPnl {
