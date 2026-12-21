@@ -118,6 +118,9 @@ export interface Expense extends Base {
   source_id: string | null;
 }
 
+/** Kg a day the farmer says each feed type goes at, and the day they first said so. */
+export type DailyFeed = Record<string, { kg: number; since: Day }>;
+
 export interface Farm {
   id: string;
   name: string;
@@ -125,6 +128,8 @@ export interface Farm {
   time_zone: string;
   crate_size: number;
   low_feed_days: number;
+  /** Missing on farms saved before this existed. */
+  daily_feed?: DailyFeed;
   created_at: string;
   updated_at: string;
 }

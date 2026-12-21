@@ -7,10 +7,11 @@ import {
 } from '../domain/analytics';
 import { addDays, formatDay, formatDayShort } from '../domain/dates';
 import { crateEconomics } from '../domain/metrics';
-import { formatMoney, formatMoneyShort } from '../domain/money';
+import { MIN_PAYBACK_DAYS, payback, paybackBasis, type PaybackBasis } from '../domain/payback';
+import { formatMoney, formatMoneyShort, koboToInput, parseNaira } from '../domain/money';
 import { BarChart, DivergingBars, LineChart, RankedBars } from '../ui/charts';
 import { useFarm } from '../ui/farm';
-import { Empty, Field, PageHead, Tile, type Delta } from '../ui/kit';
+import { DecimalField, Empty, Field, MoneyField, PageHead, Tile, type Delta } from '../ui/kit';
 
 type Preset = '30' | '90' | '365' | 'custom';
 type Tab = 'profit' | 'production' | 'sales' | 'forecast' | 'what-if';
@@ -143,7 +144,7 @@ export default function Analytics() {
         {tab === 'production' && <Production book={book} from={from} to={to} />}
         {tab === 'sales' && <Sales book={book} from={from} to={to} points={points} />}
         {tab === 'forecast' && <Outlook book={book} />}
-        {tab === 'what-if' && <WhatIf now={now} />}
+        {tab === 'what-if' && <><MoneyBack /><WhatIf now={now} /></>}
       </div>
     </div>
   );
@@ -425,6 +426,66 @@ function Outlook({ book }: { book: Book }) {
         {plan.notes.length > 0 && <ul className="plain-list">{plan.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
       </div>
     </>
+  );
+}
+
+function MoneyBack() {
+  const { records, today, workspace } = useFarm();
+  const { crate_size: crateSize, daily_feed: dailyFeed } = workspace.farm;
+  // Always the whole farm: feed stock and wages are shared, so one flock has no fair share of them.
+  const basis = useMemo(() => paybackBasis(openBook(records, { today, crateSize }), dailyFeed), [records, today, crateSize, dailyFeed]);
+  if (!basis) {
+    return <Card title="Get your money back"><p className="muted">This needs {MIN_PAYBACK_DAYS} days of egg, feed or sales records to work out your weekly costs.</p></Card>;
+  }
+  return <MoneyBackForm basis={basis} />;
+}
+
+function MoneyBackForm({ basis }: { basis: PaybackBasis }) {
+  const [price, setPrice] = useState(basis.priceKobo === null ? '' : koboToInput(Math.round(basis.priceKobo / 100) * 100));
+  const [crates, setCrates] = useState(basis.cratesPerWeek === null ? '' : String(basis.cratesPerWeek < 10 ? Math.round(basis.cratesPerWeek * 10) / 10 : Math.round(basis.cratesPerWeek)));
+  const result = payback(basis, parseNaira(price) ?? 0, Number(crates.replace(/,/g, '')));
+  const recovered = basis.toRecoverKobo <= 0;
+  return (
+    <Card title="Get your money back" sub="Enter the price you want to sell at to see how long it takes to recover everything you’ve spent. Covers the whole farm.">
+      <div className="what-if">
+        <div className="stack">
+          <div className="field-row" style={{ alignItems: 'start' }}>
+            <MoneyField label="Price per crate" value={price} onChange={setPrice} />
+            <DecimalField label="Crates sold a week" value={crates} onChange={setCrates} hint={basis.cratesPerWeek === null ? undefined : `You’ve been laying about ${count(basis.cratesPerWeek)}`} />
+          </div>
+          <table className="statement">
+            <tbody>
+              <tr><td>Spent so far, birds included</td><td className="r">{naira(basis.spentKobo)}</td></tr>
+              <tr><td>Less sales so far</td><td className="r">{naira(basis.salesKobo)}</td></tr>
+              {basis.feedInStoreKobo > 0 && <tr><td>Less feed still in store</td><td className="r">{naira(basis.feedInStoreKobo)}</td></tr>}
+              <tr className="total"><td>{recovered ? 'Ahead by' : 'Still to recover'}</td><td className="r">{naira(Math.abs(basis.toRecoverKobo))}</td></tr>
+              <tr><td>Feed and running costs a week</td><td className="r">{naira(basis.weeklyCostKobo)}</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div className="payback-result" role="status">
+          {!result ? <p className="muted">Enter a price and the crates you sell in a week.</p> : (
+            <>
+              <div className="tile-label">{recovered ? 'Your money is back' : result.weeks === null ? 'At this price' : 'You recover your money in'}</div>
+              <div className={`what-if-figure num ${result.weeklyProfitKobo <= 0 ? 'neg' : ''}`}>
+                {recovered ? (result.weeklyProfitKobo > 0 ? 'All profit now' : 'But this price loses money')
+                  : result.weeks === null ? 'You never recover it'
+                  : result.doneOn === null ? 'Over 10 years'
+                  : `About ${result.weeks} week${result.weeks === 1 ? '' : 's'}`}
+              </div>
+              {!recovered && result.doneOn && <p className="small muted">Around {formatDay(result.doneOn)}</p>}
+              <dl className="payback-lines">
+                <div><dt>{result.profitPerCrateKobo < 0 ? 'Loss on each crate' : 'Profit on each crate'}</dt><dd className="num">{naira(Math.abs(result.profitPerCrateKobo))}</dd></div>
+                <div><dt>{result.weeklyProfitKobo < 0 ? 'Loss a week' : result.weeks ? 'Profit a week after that' : 'Profit a week'}</dt><dd className="num">{naira(Math.abs(result.weeklyProfitKobo))}</dd></div>
+                <div><dt>Sell above</dt><dd className="num">{naira(result.costPerCrateKobo)}</dd></div>
+              </dl>
+            </>
+          )}
+        </div>
+      </div>
+      {basis.notes.map((note) => <p className="notice warn" key={note}>{note}</p>)}
+      <p className="small muted">Assumes laying and costs stay as they are now, though older birds lay less. Costs cover every flock, including any not laying yet, so “Sell above” can be higher than the cost to produce a crate. Sales on credit count as sales.</p>
+    </Card>
   );
 }
 

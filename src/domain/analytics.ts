@@ -138,7 +138,7 @@ export interface Operating {
 }
 
 /** Feed deliveries count when eaten, and buying birds is an investment, so neither is a running cost. */
-const isRunningCost = (e: Expense) => e.source_table !== 'feed_purchase' && e.source_table !== 'flock';
+export const isRunningCost = (e: Expense) => e.source_table !== 'feed_purchase' && e.source_table !== 'flock';
 
 export function operating(book: Book, from: Day, to: Day): Operating {
   const sales = book.records.sales.filter((s) => inRange(s.date, from, to));
@@ -536,7 +536,7 @@ function cashFlow(book: Book, days: number, sellable: Range, feed: Forecast['fee
   };
 }
 
-function latestFeedPrice(book: Book, type: string): number | null {
+export function latestFeedPrice(book: Book, type: string): number | null {
   const paid = new Map(book.farm.expenses.filter((e) => e.source_table === 'feed_purchase').map((e) => [e.source_id, e.amount_kobo]));
   const last = book.farm.feed_purchases
     .filter((p) => p.feed_type === type && p.quantity_kg > 0 && paid.has(p.id))

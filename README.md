@@ -9,13 +9,14 @@ Poultry farm records and accounts for owners and their teams. Log eggs, feed, de
 - **Today:** quick logging, key figures and what needs attention, including an early warning when deaths rise above a flock's normal rate
 - **Flocks:** birds alive, age, laying rate, mortality, cost per bird and per-flock profit
 - **Eggs:** daily collection in eggs and crates, with checks for impossible entries and alerts when laying drops. Shows crates in store (laid less broken and sold) and warns when unsold eggs are getting old
-- **Feed:** stock by type, days remaining and low-stock warnings
+- **Feed:** stock by type, days remaining, and the date to buy by. Set how much is eaten a day, or let it work that out from the logs. Warns when stock is low and again at one day left
 - **Health:** treatment records and an editable vaccination schedule with due dates per flock
-- **Finance:** sales, expenses, customers, credit balances and WhatsApp receipts
-- **Analytics:** what moved profit and by how much, flocks compared at the same age, customers and late payers, a 30-day forecast of eggs, feed and cash, and a what-if calculator. Owners and managers only
+- **Finance:** sales, expenses, customers, credit balances, WhatsApp receipts, and total spending by category for any period
+- **Analytics:** what moved profit and by how much, flocks compared at the same age, customers and late payers, a 30-day forecast of eggs, feed and cash, a what-if calculator, and how long a chosen egg price takes to earn back everything spent. Owners and managers only
 - **Reports:** profit and loss, period comparison, cost to produce a crate against its selling price, flock performance, CSV and print to PDF
 - **Team:** owner, manager and worker roles through single-use invite links. Workers never receive financial data.
 - **WhatsApp logging:** link a phone once, then send *log* and answer a few questions to record each flock's eggs, deaths and feed. The farmer always messages first, so every reply is free.
+- **Calculator:** for quick sums, on every role's menu
 - **Works offline:** installable PWA. Every screen works without signal, and changes sync when back online.
 
 ## Run it locally
@@ -32,7 +33,7 @@ With no Supabase settings, the app runs in local-only mode: one device, no accou
 ## Connect the backend
 
 1. Create a project at [supabase.com](https://supabase.com).
-2. In the SQL editor, run `supabase/migrations/20261105000000_init.sql`. If you use the Supabase CLI, run `supabase db push` instead.
+2. In the SQL editor, run `supabase/migrations/20261105000000_init.sql`, then `supabase/migrations/20261221000000_daily_feed.sql`. If you use the Supabase CLI, run `supabase db push` instead.
 3. Copy `.env.example` to `.env.local` and fill in the project URL and anon key from **Project Settings > API**. Never use the `service_role` key here.
 4. Under **Authentication > URL Configuration**, set the Site URL to your domain and add these redirect URLs:
    - `https://YOUR-DOMAIN/onboarding`
@@ -43,7 +44,7 @@ With no Supabase settings, the app runs in local-only mode: one device, no accou
 
 The farmer always sends the first message (the link code, then *log* each day), so every reply falls in WhatsApp's free customer-service window. There is no subscription; Pullet never starts a conversation.
 
-1. Apply the second migration with the first: `supabase db push` runs both.
+1. Apply `supabase/migrations/20261207000000_whatsapp.sql` as well: `supabase db push` runs every migration.
 2. In [Meta for Developers](https://developers.facebook.com/), create a **Business** app and add **WhatsApp**. Add a phone number that isn't already on the WhatsApp or WhatsApp Business app, and complete business verification.
 3. Create a **System User** in Business Settings, give it the app with `whatsapp_business_messaging`, and generate a permanent token.
 4. Deploy the webhook and give it its secrets:

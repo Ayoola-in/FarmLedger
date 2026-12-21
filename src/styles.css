@@ -447,6 +447,11 @@ details.table-view summary { cursor: pointer; color: var(--ink-2); min-height: 3
 @media (min-width: 760px) { .what-if { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); } }
 .what-if-result { padding: 22px; border-radius: var(--radius); background: var(--surface-2); }
 .what-if-figure { margin: 4px 0; font-size: clamp(1.5rem, 1.2rem + 1.4vw, 2.1rem); font-weight: 650; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.payback-result { padding: 22px; border-radius: var(--radius); background: var(--surface-2); }
+.payback-lines { margin: 14px 0 0; display: grid; gap: 8px; }
+.payback-lines div { display: flex; justify-content: space-between; gap: 12px; }
+.payback-lines dt { color: var(--ink-2); }
+.payback-lines dd { margin: 0; font-weight: 650; }
 .slider { display: grid; gap: 2px; }
 .slider input { width: 100%; min-height: 32px; margin: 0; accent-color: var(--brand); cursor: pointer; }
 .progress { height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
@@ -676,3 +681,14 @@ details.table-view summary { cursor: pointer; color: var(--ink-2); min-height: 3
 
 /* Linked and plain rows in one list line up on phones too. */
 @media (max-width: 639px) { .list a.row-link { padding: 12px 16px; } }
+
+/* Calculator */
+.calc { width: 100%; max-width: 380px; padding: 16px; display: grid; gap: 14px; }
+.calc-screen { padding: 14px 16px; border-radius: var(--radius); background: var(--surface-2); text-align: right; min-width: 0; }
+.calc-sum { min-height: 1.5em; color: var(--ink-2); font-size: 0.95rem; overflow-wrap: anywhere; white-space: pre-wrap; }
+.calc-value { display: block; font-size: 1.9rem; font-weight: 650; line-height: 1.25; overflow-wrap: anywhere; }
+.calc-keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.calc-key { min-height: 58px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font: inherit; font-size: 1.25rem; font-weight: 600; cursor: pointer; display: grid; place-items: center; touch-action: manipulation; }
+.calc-key:hover { background: var(--surface-2); }
+.calc-key.op { background: var(--brand-soft); color: var(--brand); }
+.calc-key.equals { background: var(--brand); border-color: var(--brand); color: var(--on-brand); }

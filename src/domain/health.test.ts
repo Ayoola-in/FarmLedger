@@ -40,8 +40,16 @@ describe('computeAlerts', () => {
   it('warns on low and empty feed', () => {
     const buy = { ...base, id: 'p', date: '2026-01-01', feed_type: 'Layers', supplier: null, quantity_kg: 150 };
     const use = { ...base, id: 'u', date: '2026-01-10', flock_id: 'a', feed_type: 'Layers', quantity_kg: 140 };
-    expect(computeAlerts({ ...empty, feed_purchases: [buy], feed_usage: [use] }, '2026-01-10', 7)[0]?.title).toContain('running low');
+    expect(computeAlerts({ ...empty, feed_purchases: [{ ...buy, quantity_kg: 170 }], feed_usage: [use] }, '2026-01-10', 7)[0]?.title).toContain('running low');
     expect(computeAlerts({ ...empty, feed_purchases: [{ ...buy, quantity_kg: 140 }], feed_usage: [use] }, '2026-01-10', 7)[0]?.title).toContain('run out');
+  });
+  it('gives an urgent feed warning at one day left, even when the early warning is off', () => {
+    const buy = { ...base, id: 'p', date: '2026-01-01', feed_type: 'Layers', supplier: null, quantity_kg: 90 };
+    const daily = { Layers: { kg: 50, since: '2026-01-10' } };
+    expect(computeAlerts({ ...empty, feed_purchases: [buy] }, '2026-01-10', 0, undefined, daily)[0])
+      .toMatchObject({ id: 'feed-Layers', level: 'critical', title: 'Layers feed is almost finished', detail: 'About 1 day left. Buy more today.' });
+    const gone = computeAlerts({ ...empty, feed_purchases: [buy] }, '2026-01-12', 0, undefined, daily)[0];
+    expect(gone).toMatchObject({ level: 'critical', title: 'Layers feed has probably run out' });
   });
   it('flags a laying drop only against a real baseline', () => {
     const log = (date: string, collected: number) => ({ ...base, id: date, date, flock_id: 'a', collected, broken: 0, dirty: 0 });

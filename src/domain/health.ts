@@ -1,6 +1,6 @@
-import { addDays, daysBetween } from './dates';
+import { addDays, daysBetween, formatDayShort } from './dates';
 import { birdsAlive, eggsCrates, eggStore, feedStock, layingRate, mortalitySpike } from './metrics';
-import type { Day, FarmRecords, Flock, ScheduleItem } from './types';
+import type { DailyFeed, Day, FarmRecords, Flock, ScheduleItem } from './types';
 
 /** Common layer-programme starting point. Farmers edit it with their vet. */
 export const STARTER_SCHEDULE: { name: string; product: string; age_days: number }[] = [
@@ -60,11 +60,14 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 /** Unsold eggs older than this lose quality fast without refrigeration. */
 export const OLD_EGG_DAYS = 10;
 
+/** Feed this close to finished is urgent, whatever the farm's early warning is set to. */
+export const URGENT_FEED_DAYS = 1;
+
 /**
  * Pass `eggs` only for someone who can see sales: without them every egg
  * would look unsold.
  */
-export function computeAlerts(records: FarmRecords, on: Day, lowFeedDays: number, eggs?: { crateSize: number }): Alert[] {
+export function computeAlerts(records: FarmRecords, on: Day, lowFeedDays: number, eggs?: { crateSize: number }, dailyFeed?: DailyFeed): Alert[] {
   const alerts: Alert[] = [];
 
   for (const flock of records.flocks) {
@@ -94,11 +97,17 @@ export function computeAlerts(records: FarmRecords, on: Day, lowFeedDays: number
     });
   }
 
-  for (const stock of feedStock(records.feed_purchases, records.feed_usage, on)) {
+  for (const stock of feedStock(records.feed_purchases, records.feed_usage, on, dailyFeed)) {
+    const feed = { id: `feed-${stock.feedType}`, link: '/app/feed' };
+    const buy = stock.buyBy === null ? '' : ` Buy more ${stock.buyBy <= on ? 'today' : `by ${formatDayShort(stock.buyBy)}`}.`;
     if (stock.stockKg <= 0 && stock.usedKg > 0) {
-      alerts.push({ id: `feed-${stock.feedType}`, level: 'critical', title: `${stock.feedType} feed has run out`, detail: 'Record a purchase once restocked', link: '/app/feed' });
+      alerts.push({ ...feed, level: 'critical', title: `${stock.feedType} feed has run out`, detail: 'Record a purchase once restocked' });
+    } else if (stock.estimated && stock.estimatedKg <= 0) {
+      alerts.push({ ...feed, level: 'critical', title: `${stock.feedType} feed has probably run out`, detail: 'Estimated from your daily use. Record a purchase once restocked.' });
+    } else if (stock.daysLeft !== null && stock.daysLeft <= URGENT_FEED_DAYS) {
+      alerts.push({ ...feed, level: 'critical', title: `${stock.feedType} feed is almost finished`, detail: `${stock.daysLeft < 1 ? 'Less than a day left' : 'About 1 day left'}.${buy}` });
     } else if (stock.daysLeft !== null && stock.daysLeft <= lowFeedDays) {
-      alerts.push({ id: `feed-${stock.feedType}`, level: 'warning', title: `${stock.feedType} feed is running low`, detail: `About ${plural(stock.daysLeft, 'day')} left`, link: '/app/feed' });
+      alerts.push({ ...feed, level: 'warning', title: `${stock.feedType} feed is running low`, detail: `About ${plural(stock.daysLeft, 'day')} left.${buy}` });
     }
   }
 

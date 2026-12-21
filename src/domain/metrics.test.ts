@@ -15,6 +15,7 @@ import {
   mortalitySpike,
   profitAndLoss,
   saleBalance,
+  spendingTotals,
 } from './metrics';
 import type { EggLog, Expense, FarmRecords, FeedPurchase, FeedUsage, Flock, MortalityLog, Payment, Sale } from './types';
 
@@ -120,6 +121,36 @@ describe('feed', () => {
   });
   it('returns null days left with no recent use', () => {
     expect(feedStock([purchase('p1', 500)], [], '2026-01-10')[0]?.daysLeft).toBeNull();
+  });
+  it('gives a run-out and buy-by date from the farmer’s own daily figure', () => {
+    const [s] = feedStock([purchase('p1', 150)], [], '2026-01-10', { Layers: { kg: 50, since: '2026-01-10' } });
+    expect(s).toMatchObject({ stockKg: 150, estimatedKg: 150, estimated: false, planned: true, daysLeft: 3, runsOutOn: '2026-01-13', buyBy: '2026-01-12' });
+  });
+  it('starts from tomorrow once today’s feed is logged', () => {
+    const [s] = feedStock([purchase('p1', 200)], [use('2026-01-10', 50)], '2026-01-10', { Layers: { kg: 50, since: '2026-01-10' } });
+    expect(s).toMatchObject({ estimatedKg: 150, daysLeft: 3, runsOutOn: '2026-01-14', buyBy: '2026-01-13' });
+  });
+  it('counts days with no feed logged as the daily figure, only from the day it was set', () => {
+    const daily = { Layers: { kg: 50, since: '2026-01-10' } };
+    expect(feedStock([purchase('p1', 500)], [], '2026-01-13', daily)[0]).toMatchObject({ stockKg: 500, estimatedKg: 350, estimated: true, daysLeft: 7 });
+    // Two of the three days logged: only the third is estimated.
+    expect(feedStock([purchase('p1', 500)], [use('2026-01-10', 45), use('2026-01-12', 45)], '2026-01-13', daily)[0]?.estimatedKg).toBe(360);
+  });
+  it('does not count feed twice when a week is logged in one entry', () => {
+    const [s] = feedStock([purchase('p1', 1000)], [use('2026-01-16', 350)], '2026-01-17', { Layers: { kg: 50, since: '2026-01-10' } });
+    expect(s).toMatchObject({ estimatedKg: 650, estimated: false });
+  });
+  it('starts a new delivery full after the estimate has reached zero', () => {
+    const late = { ...purchase('p2', 500), date: '2026-01-20' };
+    const [s] = feedStock([purchase('p1', 100), late], [], '2026-01-21', { Layers: { kg: 50, since: '2026-01-10' } });
+    expect(s?.estimatedKg).toBe(450);
+  });
+  it('estimates from logs for the days since the last one when no figure is set', () => {
+    const logs = Array.from({ length: 14 }, (_, i) => use(`2026-01-${String(i + 1).padStart(2, '0')}`, 10));
+    expect(feedStock([purchase('p1', 500)], logs, '2026-01-17')[0]).toMatchObject({ planned: false, dailyUseKg: 10, stockKg: 360, estimatedKg: 340, daysLeft: 34 });
+  });
+  it('gives no date for a run-out too far away to mean anything', () => {
+    expect(feedStock([purchase('p1', 900000)], [], '2026-01-10', { Layers: { kg: 0.01, since: '2026-01-10' } })[0]).toMatchObject({ runsOutOn: null, buyBy: null });
   });
   it('weights price per kg across purchases', () => {
     const prices = feedCostPerKg(
@@ -271,5 +302,24 @@ describe('crateEconomics', () => {
   it('returns nulls when nothing was laid or sold', () => {
     const result = crateEconomics(records(), '2026-02-01', '2026-02-28', 30);
     expect(result).toMatchObject({ cratesLaid: 0, costPerCrateKobo: null, pricePerCrateKobo: null, marginPerCrateKobo: null });
+  });
+});
+
+describe('spendingTotals', () => {
+  it('lists feed first, joins categories typed differently, and stays within the period', () => {
+    const totals = spendingTotals({
+      ...empty,
+      sales: [sale({ amount_kobo: 900 }), sale({ amount_kobo: 50, date: '2025-12-31' })],
+      expenses: [
+        expense({ date: '2026-01-05', category: 'Feed', amount_kobo: 300 }), expense({ date: '2026-01-06', category: 'labour ', amount_kobo: 100 }),
+        expense({ date: '2026-01-07', category: 'Labour', amount_kobo: 100 }), expense({ date: '2026-01-08', category: 'Diesel', amount_kobo: 250 }),
+        expense({ date: '2026-02-08', category: 'Diesel', amount_kobo: 999 }), expense({ date: '2026-01-08', category: 'Diesel', amount_kobo: 7, deleted_at: 'x' }),
+      ],
+    }, '2026-01-01', '2026-01-31');
+    expect(totals.others.map((o) => [o.label.toLowerCase(), o.kobo])).toEqual([['diesel', 250], ['labour', 200]]);
+    expect(totals).toMatchObject({ feedKobo: 300, spentKobo: 750, salesKobo: 900, differenceKobo: 150 });
+  });
+  it('shows zero feed rather than leaving it out', () => {
+    expect(spendingTotals(empty, '2026-01-01', '2026-01-31')).toEqual({ feedKobo: 0, others: [], spentKobo: 0, salesKobo: 0, differenceKobo: 0 });
   });
 });

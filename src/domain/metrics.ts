@@ -2,6 +2,7 @@
 // cannot drift and two people logging offline both count once they sync.
 import { addDays, daysBetween, inRange, lastNDays } from './dates';
 import type {
+  DailyFeed,
   Day,
   EggLog,
   Expense,
@@ -80,30 +81,84 @@ export interface FeedStock {
   feedType: string;
   purchasedKg: number;
   usedKg: number;
+  /** Bought less logged. */
   stockKg: number;
-  /** Average daily use over the last 14 days. */
+  /** The farmer's own figure, or the average over the 14 days to the last log. */
   dailyUseKg: number;
+  /** Whether dailyUseKg is the farmer's own figure. */
+  planned: boolean;
+  /** Stock after allowing for days when no feed was logged. Never below zero unless the logs are. */
+  estimatedKg: number;
+  /** Whether estimatedKg differs from what the records alone say. */
+  estimated: boolean;
   /** Null when there is no recent use to project from. */
   daysLeft: number | null;
+  /** First day without a full day's feed. Null when unknown or over two years away. */
+  runsOutOn: Day | null;
+  /** The last day to buy before that. */
+  buyBy: Day | null;
 }
 
-export function feedStock(purchases: FeedPurchase[], usage: FeedUsage[], endDay: Day): FeedStock[] {
+const MAX_FEED_DAYS = 730;
+
+/**
+ * Feed probably eaten but not logged between two days. Entries that cover
+ * several days at once make up for the quiet days around them, and an estimate
+ * never takes stock below zero, so a new delivery always starts full.
+ */
+function unloggedFeed(purchases: FeedPurchase[], usage: FeedUsage[], kg: number, from: Day, to: Day): number {
+  if (to < from) return 0;
+  const starts = [...new Set([from, ...purchases.map((p) => p.date).filter((d) => d > from && d <= to)])].sort();
+  const gap = (start: Day, end: Day) => {
+    const logs = usage.filter((u) => inRange(u.date, start, end));
+    const days = daysBetween(start, end) + 1;
+    const quiet = days - new Set(logs.map((u) => u.date)).size;
+    return Math.min(kg * quiet, Math.max(0, kg * days - sum(logs, (u) => u.quantity_kg)));
+  };
+  let extra = 0;
+  starts.forEach((start, i) => {
+    const next = starts[i + 1];
+    const end = next ? addDays(next, -1) : to;
+    const level = sum(purchases.filter((p) => p.date <= start), (p) => p.quantity_kg) - sum(usage.filter((u) => u.date <= end), (u) => u.quantity_kg) - extra;
+    extra += Math.min(gap(start, end), Math.max(0, level));
+  });
+  return Math.min(extra, gap(from, to));
+}
+
+export function feedStock(purchases: FeedPurchase[], usage: FeedUsage[], endDay: Day, daily: DailyFeed = {}): FeedStock[] {
   const types = new Set([...alive(purchases).map((p) => p.feed_type), ...alive(usage).map((u) => u.feed_type)]);
-  const from = addDays(endDay, -13);
   return [...types].sort().map((feedType) => {
-    const purchasedKg = sum(alive(purchases).filter((p) => p.feed_type === feedType), (p) => p.quantity_kg);
+    const typePurchases = alive(purchases).filter((p) => p.feed_type === feedType);
+    const purchasedKg = sum(typePurchases, (p) => p.quantity_kg);
     const typeUsage = alive(usage).filter((u) => u.feed_type === feedType);
     const usedKg = sum(typeUsage, (u) => u.quantity_kg);
-    const recent = sum(typeUsage.filter((u) => inRange(u.date, from, endDay)), (u) => u.quantity_kg);
-    const dailyUseKg = recent / 14;
     const stockKg = Math.round((purchasedKg - usedKg) * 100) / 100;
+    const plan = Object.hasOwn(daily, feedType) ? daily[feedType] : undefined;
+    const lastLog = typeUsage.map((u) => u.date).filter((d) => d <= endDay).sort().at(-1);
+    // A type not fed for two weeks has been dropped, so nothing is projected from old logs.
+    const inUse = lastLog !== undefined && lastLog >= addDays(endDay, -13);
+    const dailyUseKg = plan?.kg
+      ?? (inUse ? sum(typeUsage.filter((u) => inRange(u.date, addDays(lastLog, -13), lastLog)), (u) => u.quantity_kg) / 14 : 0);
+    // Today's feed counts as still to come until it is logged.
+    const nextFeed = lastLog === endDay ? addDays(endDay, 1) : endDay;
+    const countFrom = plan?.since ?? (inUse ? addDays(lastLog, 1) : endDay);
+    const extra = dailyUseKg > 0 ? unloggedFeed(typePurchases, typeUsage, dailyUseKg, countFrom, addDays(nextFeed, -1)) : 0;
+    const estimatedKg = Math.round((stockKg - extra) * 100) / 100;
+    const daysLeft = dailyUseKg > 0 ? Math.max(0, Math.floor(estimatedKg / dailyUseKg)) : null;
+    const runsOutOn = daysLeft !== null && daysLeft <= MAX_FEED_DAYS ? addDays(nextFeed, daysLeft) : null;
+    const dayBefore = runsOutOn && addDays(runsOutOn, -1);
     return {
       feedType,
       purchasedKg,
       usedKg,
       stockKg,
       dailyUseKg,
-      daysLeft: dailyUseKg > 0 ? Math.max(0, Math.floor(stockKg / dailyUseKg)) : null,
+      planned: plan !== undefined,
+      estimatedKg,
+      estimated: extra > 0,
+      daysLeft,
+      runsOutOn,
+      buyBy: dayBefore && dayBefore < endDay ? endDay : dayBefore,
     };
   });
 }
@@ -201,6 +256,34 @@ export function profitAndLoss(
     revenueByCategory,
     expensesByCategory,
   };
+}
+
+export interface SpendingTotals {
+  feedKobo: number;
+  /** Every other category, biggest first. */
+  others: { label: string; kobo: number }[];
+  spentKobo: number;
+  salesKobo: number;
+  /** Sales less spending. */
+  differenceKobo: number;
+}
+
+/** Where the money went. Categories are typed by hand, so "labour" and "Labour" are one. */
+export function spendingTotals(records: Pick<FarmRecords, 'sales' | 'expenses'>, from: Day, to: Day): SpendingTotals {
+  const groups = new Map<string, { label: string; kobo: number }>();
+  for (const e of alive(records.expenses)) {
+    if (!inRange(e.date, from, to)) continue;
+    const label = e.category.trim() || 'Other';
+    const group = groups.get(label.toLowerCase()) ?? { label, kobo: 0 };
+    group.kobo += e.amount_kobo;
+    groups.set(label.toLowerCase(), group);
+  }
+  const feedKobo = groups.get('feed')?.kobo ?? 0;
+  groups.delete('feed');
+  const others = [...groups.values()].sort((a, b) => b.kobo - a.kobo);
+  const spentKobo = feedKobo + sum(others, (o) => o.kobo);
+  const salesKobo = sum(alive(records.sales).filter((s) => inRange(s.date, from, to)), (s) => s.amount_kobo);
+  return { feedKobo, others, spentKobo, salesKobo, differenceKobo: salesKobo - spentKobo };
 }
 
 export interface FlockPnl {

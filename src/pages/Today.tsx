@@ -42,8 +42,8 @@ export default function Today() {
     const eggsToday = todayLogs.reduce((n, e) => n + e.collected, 0);
     const yesterday = addDays(today, -1);
     const eggsYesterday = records.egg_logs.filter((e) => e.date === yesterday).reduce((n, e) => n + e.collected, 0);
-    const stock = feedStock(records.feed_purchases, records.feed_usage, today);
-    const feedKg = stock.reduce((n, s) => n + Math.max(0, s.stockKg), 0);
+    const stock = feedStock(records.feed_purchases, records.feed_usage, today, farm.daily_feed);
+    const feedKg = stock.reduce((n, s) => n + Math.max(0, s.estimatedKg), 0);
     const soonest = stock.map((s) => s.daysLeft).filter((d): d is number => d !== null).sort((a, b) => a - b)[0];
     const rates = active
       .map((f) => ({ rate: layingRate(f, records.egg_logs, records.mortality_logs, records.sales, today), alive: birdsAlive(f, records.mortality_logs, records.sales) }))
@@ -69,11 +69,11 @@ export default function Today() {
     return {
       active, birds, eggsToday, eggsYesterday, deathsToday, deathsWeek, feedKg, soonest, laying, layingPrev, days, eggSeries, eggAverage,
       missing: missingEggLogs(records, today),
-      alerts: computeAlerts(records, today, farm.low_feed_days, canManage ? { crateSize: farm.crate_size } : undefined)
+      alerts: computeAlerts(records, today, farm.low_feed_days, canManage ? { crateSize: farm.crate_size } : undefined, farm.daily_feed)
         .sort((a, b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level]),
       month: canManage ? profitAndLoss(records, startOfMonth(today), today) : null,
     };
-  }, [records, today, canManage, farm.low_feed_days, farm.crate_size]);
+  }, [records, today, canManage, farm.low_feed_days, farm.crate_size, farm.daily_feed]);
 
   const crates = eggsCrates(view.eggsToday, farm.crate_size);
 
