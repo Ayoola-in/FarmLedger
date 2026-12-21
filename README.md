@@ -8,7 +8,7 @@ Poultry farm records and accounts for owners and their teams. Log eggs, feed, de
 
 - **Today:** quick logging, key figures and what needs attention, including an early warning when deaths rise above a flock's normal rate
 - **Flocks:** birds alive, age, laying rate, mortality, cost per bird and per-flock profit
-- **Eggs:** daily collection in eggs and crates, with checks for impossible entries and alerts when laying drops. Shows crates in store (laid less broken and sold) and warns when unsold eggs are getting old
+- **Eggs:** daily collection and the total collected so far, in eggs and crates, with checks for impossible entries and alerts when laying drops. Shows crates in store (laid less broken and sold) and warns when unsold eggs are getting old
 - **Feed:** stock by type, days remaining, and the date to buy by. Set how much is eaten a day, or let it work that out from the logs. Warns when stock is low and again at one day left
 - **Health:** treatment records and an editable vaccination schedule with due dates per flock
 - **Finance:** sales, expenses, customers, credit balances and WhatsApp receipts, with overall profit and spending by category for any period. Records show as a list or as cards with full details

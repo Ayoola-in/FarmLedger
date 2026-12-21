@@ -237,6 +237,19 @@ test('impossible egg counts are blocked, and valid ones update Today', async ({ 
   await expect(dialog).toBeHidden();
   await expect(page.locator('.tile', { hasText: 'Eggs today' })).toContainText('64');
   await expect(page.locator('.tile', { hasText: 'Eggs today' })).toContainText('2 crates, 4 eggs');
+
+  // Every day so far adds up on the Eggs page.
+  await page.goto('/app/eggs');
+  await page.getByRole('button', { name: 'Log eggs' }).click();
+  const date = dialog.getByLabel('Date');
+  const yesterday = await date.evaluate((el: HTMLInputElement) => { const d = new Date(`${el.value}T12:00:00Z`); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); });
+  await date.fill(yesterday);
+  await dialog.getByLabel('Eggs collected').fill('40');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toBeHidden();
+  const total = page.locator('.tile', { hasText: 'Collected so far' });
+  await expect(total).toContainText('104');
+  await expect(total).toContainText('3 crates, 14 eggs');
 });
 
 test('typed text can never run as code', async ({ page }) => {

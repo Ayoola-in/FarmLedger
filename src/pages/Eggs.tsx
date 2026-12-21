@@ -32,6 +32,8 @@ export default function Eggs() {
       good: todayLogs.reduce((n, l) => n + goodEggs(l), 0),
       week: total(addDays(today, -6), today),
       lastWeek: total(addDays(today, -13), addDays(today, -7)),
+      allTime: logs.reduce((n, l) => n + l.collected, 0),
+      firstDay: logs.at(-1)?.date,
       flockName: new Map(records.flocks.map((f) => [f.id, f.name])),
       store: eggStore(records, crate, today),
     };
@@ -51,6 +53,7 @@ export default function Eggs() {
     'text/csv;charset=utf-8',
   );
   const crates = eggsCrates(view.week, crate);
+  const allCrates = eggsCrates(view.allTime, crate);
   const change = view.lastWeek > 0 ? Math.round(((view.week - view.lastWeek) / view.lastWeek) * 100) : null;
 
   return (
@@ -62,6 +65,7 @@ export default function Eggs() {
         <Tile label="Collected today" value={view.today.toLocaleString()} note={`${view.good.toLocaleString()} good`} />
         <Tile label="Last 7 days" value={view.week.toLocaleString()} note={`${crates.crates} crates, ${crates.loose} eggs`} />
         <Tile label="Against previous 7 days" value={change === null ? '–' : `${change > 0 ? '+' : ''}${change}%`} note={`Previous: ${view.lastWeek.toLocaleString()}`} />
+        <Tile label="Collected so far" value={view.allTime.toLocaleString()} note={`${allCrates.crates.toLocaleString()} crates, ${allCrates.loose} eggs${view.firstDay ? ` since ${formatDay(view.firstDay)}` : ''}`} />
         {canManage && <StoreTile store={view.store} crate={crate} />}
       </section>
       <section className="card">
